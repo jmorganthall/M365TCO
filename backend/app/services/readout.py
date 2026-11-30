@@ -6,15 +6,20 @@ numbers). Order (docs/WALKTHROUGH.md §7):
 
 1. Cover — the practice logo and the customer logo (or name) on white, a band in
    the practice's primary colour with the title and tagline.
-2. The opportunity — the full run rate over the horizon (ENGINE_SPEC 6.11), the run
-   rate beside it, each source with its share of the savings, then the ramp.
-3. Quick wins.
-4. One page per persona — today, the recommended plan, what it replaces, its
+2. Per person, today and after — the method in one paragraph, then each group's
+   cost per person per month today (Microsoft + tools) beside the same person after
+   the move (plan + what is kept), the change per person and per year; then
+   "Numbers that don't quite square": seat and user counts that don't match the
+   groups, each with how it is counted — flagged, never reconciled.
+3. The opportunity — the full run rate over the horizon (ENGINE_SPEC 6.11), the run
+   rate beside it, each kind of saving with its share, then the ramp.
+4. Quick wins.
+5. One page per persona — today, the recommended plan, what it replaces, its
    economic impact itemised to its run rate, capability changes, the narrative.
-5. How we get to the number — the spend bridge.
-6. Third-party tools — today's spend split by what happens to it, then each tool.
-7. Assumptions and sources, how the run rate is timed, how we calculated this.
-8. Recommended next steps and the practice's closing block.
+6. How we get to the number — the spend bridge.
+7. Third-party tools — today's spend split by what happens to it, then each tool.
+8. Assumptions and sources, how the run rate is timed, how we calculated this.
+9. Recommended next steps and the practice's closing block.
 
 It only displays what the engine and the capability comparison computed. The
 practice's branding comes from PracticeBranding (services/branding), the
@@ -85,6 +90,16 @@ def _amt(v, *, cls=True) -> str:
     if v < 0:
         return f"({_usd0(v)})"
     return "$0"
+
+
+def _amt2(v) -> str:
+    """_amt with cents, for per-person amounts."""
+    v = _f(v)
+    if v > 0:
+        return f"<span class='pos'>${v:,.2f}</span>"
+    if v < 0:
+        return f"(${abs(v):,.2f})"
+    return "$0.00"
 
 
 def _pct(v) -> str:
@@ -189,8 +204,8 @@ def build_html(eng: models.Engagement, result: dict, gaps: list[dict],
                                               licence_lines=(), tools=(), scenarios=()))
     ctx = _Context(eng, result, gaps, brand, prepared, interpreted)
     body = "".join([
-        ctx.footer("running-footer"), ctx.cover(), ctx.opportunity(), ctx.quick_wins(),
-        ctx.today_costs(), ctx.persona_pages(), ctx.bridge(), ctx.sections(), ctx.mdr(), ctx.third_party(), ctx.assumptions(),
+        ctx.footer("running-footer"), ctx.cover(), ctx.per_person(), ctx.opportunity(),
+        ctx.quick_wins(), ctx.persona_pages(), ctx.bridge(), ctx.sections(), ctx.mdr(), ctx.third_party(), ctx.assumptions(),
         ctx.next_steps(), ctx.footer("screen-footer"),
     ])
     title = f"{eng.customer_name or 'Customer'} — Microsoft 365 TCO"
@@ -347,14 +362,8 @@ class _Context:
             share = (f"<div class='share'>{shares[key]}%<span>of the savings</span></div>"
                      if key in shares else "")
             head = f"{mark}{E(label)}"   # a cost needs no "less": its brackets say so
+            # Persona by persona is the per-person page; here only the kind of saving.
             body = ""
-            if key == "consolidation" and self.in_scope:
-                rows = "".join(
-                    f"<tr><td class='num'>{_amt(self.run_rate_by_pid.get(s['persona_id'], 0))}</td>"
-                    f"<td><b>{E(s['persona_name'])}</b> <span class='muted'>({s['headcount']:,})</span>"
-                    f" → <b>{E(self._tlabel(s))}</b></td></tr>"
-                    for s in self.in_scope)
-                body = f"<table class='moves'>{rows}</table>"
             cards.append(
                 f"<div class='source {'cost' if v < 0 else ''}'><div class='source-main'>"
                 f"<div class='source-label'>{head}</div><div class='source-note'>{E(note)}</div>"
@@ -472,40 +481,130 @@ class _Context:
         return (f"<tr class='qw-who'><td></td><td colspan='4'><div class='who-label'>Already covered for</div>"
                 f"{''.join(parts)}</td></tr>")
 
-    # ---- 3b. What each person costs today ---------------------------------------
-    def today_costs(self) -> str:
-        """Each group's all-in cost today, per person per month: its share of its
-        Microsoft licences and of every tool it has — the interpreter's baselines and
-        summary, the same figures as the guided "what each person costs you today"
-        screen (GUIDED_PLAN G3). Nothing is added up here."""
-        rows = [b for b in self.interp.baselines if b.headcount > 0]
+    # ---- 2. Per person, today and after --------------------------------------
+    def per_person(self) -> str:
+        """The method and its result, first: each group is a number of people who
+        hold the same licences and tools; what one of them costs per month today
+        (Microsoft + tools) is compared with what the same person costs after the
+        move (plan + what is kept), like outcome for like outcome. Figures are the
+        interpreter's baselines and services/results `persona_view` /
+        `persona_totals`; nothing is added up here."""
+        rows = [r for r in self.views.get("personas") or [] if r["headcount"] > 0]
         if not rows:
             return ""
-        s = self.interp.summary
-        body = "".join(
-            f"<tr><td>{E(getattr(self.personas.get(b.persona_id), 'name', '') or 'Group')}</td>"
-            f"<td class='num'>{b.headcount:,}</td>"
-            f"<td class='num'>{_usd2(b.microsoft_per_user_monthly)}</td>"
-            f"<td class='num'>{_usd2(b.tools_per_user_monthly)}</td>"
-            f"<td class='num'><b>{_usd2(b.per_user_monthly)}</b></td>"
-            f"<td class='num'>{_usd(b.total_annual)}</td></tr>" for b in rows)
-        total = (f"<tr class='total'><td>Everyone</td><td class='num'>{int(s['groups_headcount']):,}</td>"
-                 f"<td class='num'>{_usd(s['baseline_microsoft_annual'])} / yr</td>"
-                 f"<td class='num'>{_usd(s['baseline_tools_annual'])} / yr</td>"
-                 f"<td class='num'>{_usd2(s['baseline_per_user_monthly'])}</td>"
-                 f"<td class='num'>{_usd(s['baseline_total_annual'])}</td></tr>")
-        standing = _f(s.get("standing_annual"))
-        note = (f"<p class='muted small'>Plus {_usd(standing)} a year for tool seats held by people "
-                "outside these groups.</p>") if standing > 0 else ""
+        t = self.views.get("persona_totals") or {}
+        body = []
+        for r in rows:
+            pid = r["persona_id"]
+            name = getattr(self.personas.get(pid), "name", "") or "Group"
+            refs, _ = self.today_of(pid)
+            today_lic = " + ".join(sorted(refs)) or "No Microsoft licence"
+            move = (f"{E(today_lic)} → {E(r['plan'] or '—')}" if r["has_plan"]
+                    else f"{E(today_lic)} · no change modelled")
+            if r["tools_held"]:
+                move += (f" · retires {r['tools_retired']} of {r['tools_held']} "
+                         f"{_plural(r['tools_held'], 'tool')}")
+            body.append(
+                f"<tr><td><b>{E(name)}</b><div class='muted small'>{move}</div></td>"
+                f"<td class='num'>{r['headcount']:,}</td>"
+                f"<td class='num'><b>{_usd2(r['today_per_user_monthly'])}</b>"
+                f"<div class='muted small'>{_usd2(r['today_microsoft_per_user_monthly'])} Microsoft"
+                f" + {_usd2(r['today_tools_per_user_monthly'])} tools</div></td>"
+                f"<td class='num'><b>{_usd2(r['after_per_user_monthly'])}</b>"
+                f"<div class='muted small'>{_usd2(r['after_plan_per_user_monthly'])} plan"
+                f" + {_usd2(r['after_kept_per_user_monthly'])} kept</div></td>"
+                f"<td class='num'>{_amt2(-_f(r['delta_per_user_monthly']))}</td>"
+                f"<td class='num'>{_amt(-_f(r['delta_annual']))}</td></tr>")
+        if len(rows) > 1:
+            body.append(
+                f"<tr class='total'><td>Everyone</td><td class='num'>{int(t.get('headcount') or 0):,}</td>"
+                f"<td class='num'>{_usd2(t.get('today_per_user_monthly'))}</td>"
+                f"<td class='num'>{_usd2(t.get('after_per_user_monthly'))}</td>"
+                f"<td class='num'>{_amt2(-_f(t.get('delta_per_user_monthly')))}</td>"
+                f"<td class='num'>{_amt(-_f(t.get('delta_annual')))}</td></tr>")
+        outside = _f(t.get("outside_groups_annual"))
+        note = ""
+        if abs(outside) >= 0.5:
+            word = "saving" if outside > 0 else "cost"
+            note = (f"<p class='muted small'>The run rate on the next page also counts a {word} of "
+                    f"{_usd0(outside)} a year that no group holds, such as unused licences you "
+                    "confirmed aren't needed.</p>")
         return (
-            "<section class='block keep'><div class='eyebrow'>Today</div>"
-            "<h1>What Each Person Costs Today</h1>"
-            "<p class='lede'>Each group's share of its Microsoft licences and of every tool it has, "
-            "per person per month.</p>"
-            "<table class='data'><thead><tr><th>Group</th><th class='num'>People</th>"
-            "<th class='num'>Microsoft</th><th class='num'>Other tools</th>"
-            "<th class='num'>Per user / mo</th><th class='num'>Per year</th></tr></thead>"
-            f"<tbody>{body}{total}</tbody></table>{note}</section>")
+            "<section class='page per-person'><div class='eyebrow'>Per Person · Today and After</div>"
+            "<h1>What Each Person Costs</h1>"
+            "<p class='lede'>Each group is a number of people who hold the same licences and tools. "
+            "We price what one person holds today, per month: their Microsoft licences plus their "
+            "share of each tool (its cost divided by the people it covers). Then we price what the "
+            "same person holds after the move, like outcome for like outcome. The change, times the "
+            "people in the group, is the group's saving.</p>"
+            "<table class='data per-person'><thead><tr><th>Group</th><th class='num'>People</th>"
+            "<th class='num'>Today<div>per person / mo</div></th>"
+            "<th class='num'>After<div>per person / mo</div></th>"
+            "<th class='num'>Change<div>per person / mo</div></th>"
+            "<th class='num'>Change<div>a year</div></th></tr></thead>"
+            f"<tbody>{''.join(body)}</tbody></table>"
+            "<p class='muted small'>Savings are shown plain, added costs in brackets.</p>"
+            f"{note}{self.mismatches()}</section>")
+
+    def mismatches(self) -> str:
+        """Counts that don't line up with the groups' people (services/results
+        `count_mismatches`): flagged, never reconciled or spread."""
+        ms = self.views.get("count_mismatches") or []
+        if not ms:
+            return ""
+        everyone = {p.name for p in self.interp.personas if p.headcount > 0}
+        rows = []
+        for m in ms:
+            groups = set(m.get("group_names") or ())
+            in_groups = ("all groups" if groups and groups >= everyone and len(everyone) > 1
+                         else ", ".join(m.get("group_names") or ()) or "the groups")
+            people = f"{m['people']:,}"
+            k, n, extra = m["kind"], m["count"], m["count"] - m["people"]
+            if k in ("groups_vs_supported", "groups_vs_employees"):
+                what = (f"{n:,} users IT supports" if k == "groups_vs_supported"
+                        else f"{n:,} employees")
+                counted = f"{what}; {people} people in the groups"
+                how = "Only the people in the groups are compared."
+            elif k == "licence_seats":
+                bought = m.get("bought")
+                counted = f"{n:,} assigned" + (f", {bought:,} bought" if bought and bought != n else "")
+                counted += f"; {people} people in {E(in_groups)}"
+                how = (f"The {n:,} assigned seats are in the cost per person of {E(in_groups)}."
+                       if n != m["people"] else "")
+                unused = (bought or 0) - n
+                if unused > 0:
+                    a, cost = m.get("answer"), _usd0(m.get("outside_annual"))
+                    how += (f" The {unused:,} unassigned seats ({cost} a year) are counted as a saving: "
+                            "you confirmed they aren't needed." if a == "NotNeeded" else
+                            f" The {unused:,} unassigned seats are kept on purpose and left out."
+                            if a == "Intended" else
+                            f" The {unused:,} unassigned seats ({cost} a year) are left out until "
+                            "you confirm whether they're needed.")
+                how = how.strip()
+            elif k == "tool_fewer_seats":
+                counted = f"{n:,} seats; {people} people in {E(in_groups)}"
+                how = f"Its cost is shared by all {people} people."
+            elif k == "tool_more_seats":
+                counted = f"{n:,} seats; {people} people in {E(in_groups)}"
+                a, cost = m.get("answer"), _usd0(m.get("outside_annual"))
+                how = (f"You confirmed the other {extra:,} are spare seats: the whole cost is shared "
+                       f"by the {people} people." if a == "ExtraSeats" else
+                       f"The other {extra:,} are people who stay on it: their {cost} a year is "
+                       "outside the comparison." if a == "PeopleWhoStay" else
+                       f"Not yet confirmed, so the other {extra:,} are read as people who stay on "
+                       f"it: their {cost} a year is outside the comparison.")
+            else:   # service_quote
+                counted = f"quoted for {n:,} users; {people} people get it"
+                how = f"The quote is shared by the {people} people."
+            rows.append(f"<tr><td><b>{E(m['subject'])}</b></td><td>{counted}</td><td>{how}</td></tr>")
+        return (
+            "<div class='squares'><h2>Numbers That Don't Quite Square</h2>"
+            "<p class='small'>These counts don't match the people in the groups. That's common, and "
+            "it doesn't change the comparison above: every figure is per person in a group, so we "
+            "list the differences rather than spread them.</p>"
+            "<table class='data compact'><thead><tr><th>Item</th><th>The counts</th>"
+            "<th>How it's counted</th></tr></thead>"
+            f"<tbody>{''.join(rows)}</tbody></table></div>")
 
     # ---- 4. One page per persona ----------------------------------------------
     def persona_pages(self) -> str:
@@ -520,7 +619,8 @@ class _Context:
             "<div class='persona-head'><div class='eyebrow'>Persona</div>"
             f"<h1>{E(s['persona_name'])}</h1>"
             f"<div class='persona-meta'>{s['headcount']:,} people"
-            + (f" · {E(desc)}" if desc else "") + "</div></div>")
+            + (f" · {E(desc)}" if desc else "") + "</div>"
+            + self._per_person_strip(pid) + "</div>")
 
         # Today
         refs, tools = self.today_of(pid)
@@ -614,6 +714,15 @@ class _Context:
         return (f"<section class='page persona'>{head}{self._narrative(s)}"
                 f"<div class='cols'>{today}{plan}</div>"
                 f"{impact}{self._capabilities(pid, g)}</section>")
+
+    def _per_person_strip(self, pid) -> str:
+        """Today → after per person per month, from the per-person page's figures."""
+        r = next((r for r in self.views.get("personas") or [] if r["persona_id"] == pid), None)
+        if r is None or r["headcount"] <= 0:
+            return ""
+        return (f"<div class='pp-strip'>{_usd2(r['today_per_user_monthly'])} today → "
+                f"<b>{_usd2(r['after_per_user_monthly'])}</b> after, per person per month "
+                f"<span class='muted'>· change {_amt2(-_f(r['delta_per_user_monthly']))}</span></div>")
 
     def _capabilities(self, pid, g) -> str:
         new = (self.new_by_pid.get(pid) or {}).get("outcomes") or []
@@ -1131,6 +1240,16 @@ table.moves{border-collapse:collapse;margin-top:.05in;font-size:9pt}
 table.moves td{padding:.02in .12in .02in 0}
 table.moves td.num{width:1.05in;font-weight:700}
 .caveat{font-size:8.5pt;color:var(--muted);margin-top:.06in}
+table.data.per-person th div{font-size:6pt;letter-spacing:.06em;text-transform:none;font-weight:400}
+table.data.per-person td{vertical-align:top}
+table.data.per-person td.num .small{font-size:7pt;white-space:nowrap}
+.squares{margin-top:.3in;padding:.12in .16in;background:var(--soft);border-left:4px solid var(--warn);
+  break-inside:avoid}
+.squares h2{margin-top:0;font-size:11.5pt}
+.squares table.data{font-size:8.5pt;margin-bottom:0}
+.squares table.data td:first-child{width:22%%}
+.squares table.data td:nth-child(2){width:30%%}
+.pp-strip{margin-top:.08in;font-size:10pt}
 .ramp-block{break-inside:avoid}
 table.ramp{width:100%%;border-collapse:collapse;margin-top:.08in}
 table.ramp th{text-align:left;width:1.1in;font-size:9pt;padding:.04in 0}

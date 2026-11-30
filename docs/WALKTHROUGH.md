@@ -366,23 +366,33 @@ design, one template (TARGET_SCHEMA D26), branded by the practice once (D25):
    may be absent), the customer's name as the title, the subtitle, and the headline
    figure; a band in the practice's primary colour with the brand's diagonal accent,
    the dates and the tagline. Headings throughout are short and in Title Case.
-2. **The Opportunity:**
+2. **What Each Person Costs** (the method, first): one paragraph on the per-person
+   method, then one row per group: people, today's cost per person per month
+   (Microsoft + tools), the same person after the move (plan + what is kept), the
+   change per person and per year, and an Everyone row. Outcomes are compared to
+   outcomes, per person; tenant-wide seat totals are never squared up. Below it, in
+   its own box, **Numbers That Don't Quite Square**: the seat and user counts that
+   don't match the groups (users IT supports, a licence's assigned or bought seats, a
+   tool's seats, a service quote's users), each with how it is counted. They are
+   flagged, never reconciled or spread across the groups.
+3. **The Opportunity:**
    - the headline: the full run rate over the period modelled ("$X saved over 36
      months at full run rate"), the run rate per year beside it, and when it is reached;
-   - its sources — ① duplicate tools, ② each persona's move, ③ unused licences — each
+   - its sources — ① duplicate tools, ② the plan changes, ③ unused licences — each
      per year with its share of the savings (a cost is a "less" line with no share);
+     persona by persona is on page 2, so it isn't repeated here in other terms;
    - the ramp: a bar per year, the full run rate, and what lands within the period.
-3. **Quick wins:** tools the current licences already cover.
-4. **One page per persona:** the narrative (when generated), today's licences and
-   tools, the recommended plan and what it replaces, the economic impact itemised to
-   its run rate, and capability changes as chips.
-5. **How we get to the number:** the spend bridge, one column per persona up to three.
-6. **What happens to each tool:** today's third-party spend split into retired now,
+4. **Quick wins:** tools the current licences already cover.
+5. **One page per persona:** the narrative (when generated), today's licences and
+   tools, today → after per person per month, the recommended plan and what it
+   replaces, the economic impact itemised to its run rate, and capability changes as chips.
+6. **How we get to the number:** the spend bridge, one column per persona up to three.
+7. **What happens to each tool:** today's third-party spend split into retired now,
    retired by the new plans, remaining on reduced tools and kept; then each tool.
-7. **What these figures rest on:** current licensing and prices (negotiated prices
+8. **What these figures rest on:** current licensing and prices (negotiated prices
    disclosed), the assumptions, "Not part of this workshop", unused licences, how the
    run rate is timed, and *How we calculated this* (the tooltips' text, §9).
-8. **Where we go from here:** next steps, the co-investment range when it applies,
+9. **Where we go from here:** next steps, the co-investment range when it applies,
    and the practice's closing block.
 
 A running footer carries the practice logo, the customer, the date, the practice's
