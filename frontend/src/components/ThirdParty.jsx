@@ -116,12 +116,12 @@ function ProductRow({ t, it, share: interp_share, missing, meta, personas, money
                     <option value="PeopleWhoStay">People who stay on {t.name}</option>
                   </select>
                   <small className="src">{t.extra_seats_answer === 'ExtraSeats'
-                    ? 'The whole cost is spread over the personas, so it can all go when they move.'
+                    ? `${it.extra_seats.toLocaleString()} extra seats, ${money(it.extra_annual, moneyUnit)}: they go once every persona that has ${t.name} moves off it.`
                     : `${it.standing_seats.toLocaleString()} seats stay: ${money(it.standing_annual, moneyUnit)} that no move removes.`}</small></div>
               )}
-              <div><label>Counted · per person</label>
-                <div className="muted" style={{ paddingTop: '.35rem' }}>{it ? <>{it.people_covered} people · {money(it.effective_annual_cost, moneyUnit)} · {money(it.cost_per_person, moneyUnit)} each</> : '—'}</div>
-                <small className="src">The software share Microsoft could replace, split per person covered.</small>
+              <div><label>Counted · price per user</label>
+                <div className="muted" style={{ paddingTop: '.35rem' }}>{it ? <>{it.people_covered.toLocaleString()} seats · {money(it.effective_annual_cost, moneyUnit)} · {money(it.cost_per_person, moneyUnit)} per user</> : '—'}</div>
+                <small className="src">Derived: the software share Microsoft could replace ÷ the seats. Each person in the personas who have it costs this.</small>
                 {interp_share && <small className="src">The managed part, {money(interp_share.effective_annual_cost, moneyUnit)}, counts today as
                   its own line ("{interp_share.name}"); only a managed-security service replaces it.</small>}</div>
             </div>

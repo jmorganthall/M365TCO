@@ -123,7 +123,7 @@ def _license(tags, qty, scope, covers, price=D("100")) -> CurrentLicenseLine:
     )
 
 
-def _tool(tags, covered_count, managed=False, cost=D("30000")) -> ThirdPartyProduct:
+def _tool(tags, covered_count, managed=False, cost=D("30000"), extra_go=False) -> ThirdPartyProduct:
     return ThirdPartyProduct(
         id="tool",
         name="Tool",
@@ -133,6 +133,7 @@ def _tool(tags, covered_count, managed=False, cost=D("30000")) -> ThirdPartyProd
         tooling_pct=D("0.30"),
         delivered_outcome_ids=frozenset({OUT_A}),
         persona_ids=frozenset(tags),
+        extra_seats_go=extra_go,
     )
 
 
@@ -189,8 +190,12 @@ def iter_cases(level: str = "full"):
                         for tool_tags in tag_sets:
                             for tool_count in tool_counts:
                                 for managed in managed_flags:
-                                    tool = _tool(tool_tags, tool_count, managed)
                                     for kinds in itertools.product(scenario_kinds, repeat=n):
+                                        # The G4 answer alternates with the case, so
+                                        # both readings of extra seats are swept
+                                        # without doubling the space (D32).
+                                        tool = _tool(tool_tags, tool_count, managed,
+                                                     extra_go=bool(k % 2))
                                         scenarios = [
                                             s for s in (
                                                 _scenario(pid, k)
@@ -202,7 +207,8 @@ def iter_cases(level: str = "full"):
                                             f"n={n} lic_tags={lic_tags or '()'} qty={qty} "
                                             f"scope={scope.value} covers={sorted(covers) or '-'} "
                                             f"tool_tags={tool_tags or '()'} covered={tool_count} "
-                                            f"managed={managed} scen={kinds} dates#{k}"
+                                            f"managed={managed} extra_go={tool.extra_seats_go} "
+                                            f"scen={kinds} dates#{k}"
                                         )
                                         yield Case(label, _dated(Engagement(
                                             id="e",
@@ -291,21 +297,43 @@ def check(case: Case) -> list[str]:
     tools = {t.id: t for t in eng.third_party_products}
     personas = {p.id: p for p in eng.personas}
 
+    extra = r.extra_seats_retired_annual
+
     # ---- Spend bridge identities (Section 6.8 / 6.8a) ----
-    bridge = r.target_microsoft_annual - r.existing_microsoft_annual - r.existing_third_party_annual
+    bridge = (r.target_microsoft_annual - r.existing_microsoft_annual
+              - r.existing_third_party_annual - extra)
     if bridge != r.net_tco_delta_annual:
         fail("bridge", f"net {r.net_tco_delta_annual} != {bridge}")
 
-    decomposed = r.move_incremental_delta_annual - r.freed_redundant_today_annual
+    decomposed = r.move_incremental_delta_annual - r.freed_redundant_today_annual - extra
     if decomposed != r.net_tco_delta_annual:
         fail("headline-decomposition",
              f"net {r.net_tco_delta_annual} != move {r.move_incremental_delta_annual} "
-             f"- free-today {r.freed_redundant_today_annual}")
+             f"- free-today {r.freed_redundant_today_annual} - extra {extra}")
 
     in_scope = [s for s in res.scenarios if s.in_scope]
-    delta_sum = sum((s.delta_annual for s in in_scope), D("0"))
+    delta_sum = sum((s.delta_annual for s in in_scope), D("0")) - extra
     if abs(delta_sum - r.net_tco_delta_annual) > CENT * len(in_scope or [1]):
-        fail("delta-sum", f"Σ scenario deltas {delta_sum} != net {r.net_tco_delta_annual}")
+        fail("delta-sum", f"Σ scenario deltas − extra {delta_sum} != net {r.net_tco_delta_annual}")
+
+    # ---- Extra seats (6.0a, D32): separate, and only when every holder moves ----
+    for x in r.extra_seats_retired:
+        tool = tools[x.third_party_product_id]
+        pop = _tool_population(tool, eng)
+        holders = [p.id for p in eng.personas if not tool.persona_ids or p.id in tool.persona_ids]
+        moved = {s.persona_id for s in eng.scenarios
+                 if s.in_scope and tool.delivered_outcome_ids
+                 and tool.delivered_outcome_ids <= s.target_covered_outcome_ids}
+        if not tool.extra_seats_go or x.seats != tool.covered_count - pop or x.seats <= 0:
+            fail("extra-seats-separate", f"{tool.id}: {x.seats} extra seats retired")
+        if not set(holders) <= moved:
+            fail("extra-seats-separate", f"{tool.id}: retired while a holder stays")
+        if x.annual != (D(x.seats) * tool.per_unit_annual_cost).quantize(CENT):
+            fail("extra-seats-separate", f"{tool.id}: {x.annual} not seats × price per user")
+    for s in res.scenarios:
+        for o in s.offsets:
+            if o.per_unit_annual_cost != tools[o.third_party_product_id].per_unit_annual_cost:
+                fail("price-per-user", f"{o.third_party_product_id}: per-user price moved")
 
     # ---- Quick wins: seats must be real ----
     qw_total = sum((q.credited_annual for q in r.quick_wins), D("0"))
@@ -314,12 +342,12 @@ def check(case: Case) -> list[str]:
 
     for q in r.quick_wins:
         tool = tools[q.third_party_product_id]
-        if not (0 <= q.displaced_today <= q.covered_count):
+        pop = _tool_population(tool, eng)
+        if not (0 <= q.displaced_today <= pop):
             fail("qw-seat-bounds",
-                 f"displaced {q.displaced_today} outside [0, {q.covered_count}]")
+                 f"displaced {q.displaced_today} outside [0, {pop}]")
         if q.residual_today != max(q.covered_count - q.displaced_today, 0):
             fail("qw-residual", f"residual {q.residual_today} != covered - displaced")
-        pop = _tool_population(tool, eng)
         if q.displaced_today > pop:
             fail("qw-population",
                  f"displaced {q.displaced_today} > population using the tool {pop}")
@@ -330,9 +358,10 @@ def check(case: Case) -> list[str]:
             fail("qw-entitlement",
                  f"displaced {q.displaced_today} > seats the covering licences "
                  f"entitle {entitled}")
-        if q.credited_annual < 0 or q.credited_annual > tool.effective_annual_cost:
-            fail("qw-credit-cap",
-                 f"credited {q.credited_annual} outside [0, {tool.effective_annual_cost}]")
+        # D32: never more than the price per user × the people who hold the tool.
+        cap = (tool.per_unit_annual_cost * pop).quantize(CENT)
+        if q.credited_annual < 0 or q.credited_annual > cap:
+            fail("qw-credit-cap", f"credited {q.credited_annual} outside [0, {cap}]")
 
     # ---- Displacement credit (Sections 6.3 / 6.3a) ----
     for f in r.freed_third_party:
@@ -343,9 +372,9 @@ def check(case: Case) -> list[str]:
                  f"!= {f.credited_annual}")
         if f.redundant_today_annual < 0 or f.move_unlocked_annual < 0:
             fail("freed-split-sign", f"negative part in {f}")
-        if f.credited_annual > tool.effective_annual_cost:
-            fail("freed-cap",
-                 f"credited {f.credited_annual} > tool cost {tool.effective_annual_cost}")
+        cap = (tool.per_unit_annual_cost * _tool_population(tool, eng)).quantize(CENT)
+        if f.credited_annual > cap + CENT:
+            fail("freed-cap", f"credited {f.credited_annual} > per user × holders {cap}")
         qw = next((q for q in r.quick_wins if q.third_party_product_id == f.third_party_product_id), None)
         qw_credit = qw.credited_annual if qw else D("0")
         if f.redundant_today_annual > qw_credit:
@@ -356,21 +385,15 @@ def check(case: Case) -> list[str]:
     if freed_today != r.freed_redundant_today_annual:
         fail("freed-today-total", f"Σ {freed_today} != {r.freed_redundant_today_annual}")
 
-    # Per-product offsets across scenarios never exceed what the tool costs or covers.
-    for tool in eng.third_party_products:
-        units = sum(
-            (o.credited_units for s in in_scope for o in s.offsets
-             if o.third_party_product_id == tool.id), D("0")
-        )
-        dollars = sum(
-            (o.credited_offset_annual for s in in_scope for o in s.offsets
-             if o.third_party_product_id == tool.id), D("0")
-        )
-        if units > tool.covered_count + CENT:
-            fail("offset-units", f"{tool.id}: {units} units > covered {tool.covered_count}")
-        if dollars > tool.effective_annual_cost + CENT:
-            fail("offset-dollars",
-                 f"{tool.id}: {dollars} > tool cost {tool.effective_annual_cost}")
+    # D32: a persona's offset is exactly its share — headcount × price per user.
+    for s in res.scenarios:
+        for o in s.offsets:
+            tool = tools[o.third_party_product_id]
+            if o.credited_units != D(s.headcount):
+                fail("offset-units", f"{tool.id}: {o.credited_units} units != headcount {s.headcount}")
+            share = (D(s.headcount) * tool.per_unit_annual_cost).quantize(CENT)
+            if abs(o.credited_offset_annual - share) > CENT:
+                fail("offset-dollars", f"{tool.id}: {o.credited_offset_annual} != share {share}")
 
     # ---- Dispositions ----
     for d in res.dispositions:
@@ -397,6 +420,7 @@ def check(case: Case) -> list[str]:
         # Before timing, the sub-lines are exactly the untimed total opportunity:
         # quick wins plus the moves' own value (no unused-seat answers here).
         untimed = r.quick_win_savings_annual - r.move_incremental_delta_annual
+        untimed += extra
         if abs(h.run_rate_annual - untimed) > CENT * (len(res.scenarios) + 1):
             fail("timed-runrate", f"run-rate {h.run_rate_annual} != untimed {untimed}")
         if h.amount != h.duplicate_spend_amount + h.consolidation_amount + h.overlicensing_amount:
@@ -436,15 +460,25 @@ def check(case: Case) -> list[str]:
             if last is not None and (y.year - 1) * 12 >= last and y.amount != h.run_rate_annual:
                 fail("ramp-full-year", f"year {y.year}: {y.amount} != run rate {h.run_rate_annual}")
 
-    # ---- Current Microsoft spend is distributed, never invented ----
-    line_total = sum(
-        (D(l.quantity_assigned) * l.unit_price_paid_annual for l in eng.current_licenses),
-        D("0"),
-    )
-    attributed = sum((s.current_microsoft_annual for s in res.scenarios), D("0"))
-    if attributed > line_total + CENT * (len(res.scenarios) or 1):
-        fail("current-ms-conservation",
-             f"attributed {attributed} > actual licence spend {line_total}")
+    # ---- Current Microsoft spend is the price per user × the people (D32) ----
+    everyone = sum(p.headcount for p in eng.personas)
+    for s in res.scenarios:
+        expected = D("0")
+        for l in eng.current_licenses:
+            if l.persona_ids and s.persona_id not in l.persona_ids:
+                continue
+            if l.coverage_scope is CoverageScope.TENANT_WIDE:
+                pool = (sum(p.headcount for p in eng.personas if p.id in l.persona_ids)
+                        if l.persona_ids else everyone)
+                n_pool = len(l.persona_ids) if l.persona_ids else len(eng.personas)
+                total = D(l.quantity_assigned) * l.unit_price_paid_annual
+                expected += total * D(s.headcount) / D(pool) if pool else total / D(n_pool)
+            else:
+                expected += l.unit_price_paid_annual * D(s.headcount)
+        if abs(s.current_microsoft_annual - expected) > CENT:
+            fail("current-ms-conservation",
+                 f"{s.persona_id}: attributed {s.current_microsoft_annual} != price per user "
+                 f"× people {expected.quantize(CENT)}")
 
     return bad
 

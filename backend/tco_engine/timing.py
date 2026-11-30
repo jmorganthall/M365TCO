@@ -64,7 +64,7 @@ class TimingItem:
     item_key: str
     sub_line: str                 # duplicate_spend | consolidation | overlicensing
     kind: str                     # quick_win | tool_credit | microsoft_increase |
-                                  # microsoft_reduction | unused_seats
+                                  # microsoft_reduction | extra_seats | unused_seats
     label: str
     annual_amount: Decimal        # savings-positive, at full run-rate
     start_month: int              # month 0 = the workshop
@@ -174,9 +174,10 @@ def _parse(value) -> Optional[date]:
 # The headline
 # --------------------------------------------------------------------------
 
-def timed_headline(engagement: Engagement, scenario_results, quick_wins) -> Headline:
-    """Build the timed headline from the engine's scenario results and quick wins
-    (both already computed by `compute`)."""
+def timed_headline(engagement: Engagement, scenario_results, quick_wins,
+                   extra_seats_retired=()) -> Headline:
+    """Build the timed headline from the engine's scenario results, quick wins and
+    extra seats retired (all already computed by `compute`)."""
     workshop = engagement.workshop_date
     horizon_months = max(int(engagement.horizon_years or 0), 0) * 12
     products = {p.id: p for p in engagement.third_party_products}
@@ -255,6 +256,14 @@ def timed_headline(engagement: Engagement, scenario_results, quick_wins) -> Head
             add(f"ms:{r.persona_id}", CONSOLIDATION, "microsoft_reduction",
                 f"{r.persona_name}: Microsoft licensing change",
                 -ms_change, None, persona_id=r.persona_id, start_override=latest)
+
+    # ---- Consolidation: extra seats retired with their tools (6.0a, D32) ----
+    # In no persona: each from its tool's renewal.
+    for x in extra_seats_retired:
+        add(f"extra:{x.third_party_product_id}", CONSOLIDATION, "extra_seats",
+            f"{x.third_party_product_name}: {x.seats:,} extra seats",
+            x.annual, tool_renewal(x.third_party_product_id),
+            product_id=x.third_party_product_id)
 
     # ---- Over-licensing: unused seats the customer confirmed are not needed ----
     unused_lines: list[UnusedSeatLine] = []

@@ -218,8 +218,10 @@ def test_an_out_of_scope_licence_is_in_no_number(client):
         return r["scenarios"][0]["current_microsoft_annual"], r["rollup"]["headline"]
 
     # In scope, Visio's spend is retired by the move — a saving the customer won't see.
+    # Priced per user (D32): every one of the persona's 100 people at $180, though
+    # only 40 seats are assigned (Review warns about the difference).
     spend, h = numbers()
-    assert spend == 47200.0                                  # 40,000 + 40 × 180
+    assert spend == 58000.0                                  # 40,000 + 100 × 180
     assert h["overlicensing_annual"] == 1800.0               # 10 unused Visio × 180
 
     client.patch(f"{url}/{visio['id']}", json={"out_of_scope": True})

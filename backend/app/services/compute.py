@@ -158,7 +158,7 @@ def analyze_persona_bundles(
     # A tool's outcomes are kept by the tool or by Microsoft (TARGET_SCHEMA D28):
     # it retires only when a plan covers everything it delivers. An add-on joins to
     # retire tools only when its cost is less than their credit — the engine's credit
-    # (ENGINE_SPEC 6.3a: this persona's tools, at most the seats they cover).
+    # (ENGINE_SPEC 6.3a, D32: this persona's tools, headcount × price per user).
     n = persona.headcount if headcount is None else headcount
     held_eng = [t for t in third_party
                 if applies_to(t.persona_ids, persona_id) and t.delivered_outcome_ids]
@@ -167,8 +167,7 @@ def analyze_persona_bundles(
         return [t for t in held_eng if covers_tool(t.delivered_outcome_ids, cover)]
 
     def _credit(tools) -> Decimal:
-        return sum((Decimal(min(n, t.covered_count)) * t.per_unit_annual_cost for t in tools),
-                   Decimal("0"))
+        return sum((Decimal(n) * t.per_unit_annual_cost for t in tools), Decimal("0"))
 
     # Compose each base bundle with the cheapest add-ons that close its gaps. An
     # add-on is applicable to a base when it is eligible for it — à-la-carte add-ons
@@ -292,8 +291,7 @@ def analyze_persona_bundles(
 
     # ---- Carve-out family (TARGET_SCHEMA D29) ---------------------------------
     def _tool_credit(tools, seats: int) -> Decimal:
-        return sum((Decimal(min(seats, t.covered_count)) * t.per_unit_annual_cost for t in tools),
-                   Decimal("0"))
+        return sum((Decimal(seats) * t.per_unit_annual_cost for t in tools), Decimal("0"))
 
     def _plan_fitting(pid: str, seats: int, req: set[str], held: list, want: set[str],
                       caps: dict[str, int], excluded: set[str]) -> dict | None:

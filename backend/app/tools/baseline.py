@@ -353,13 +353,15 @@ def _headline(engagement_row, rollup) -> dict:
     """Both headline formulas the readouts present today, labelled, so a later
     change to either the numbers or the formula shows up in a diff."""
     horizon = int(engagement_row.modeling_horizon_years or 3)
-    gui_annual = rollup.quick_win_savings_annual - rollup.move_incremental_delta_annual
+    gui_annual = (rollup.quick_win_savings_annual - rollup.move_incremental_delta_annual
+                  + rollup.extra_seats_retired_annual)
     xlsx_annual = rollup.net_tco_delta_annual
     return {
         "horizon_years": horizon,
         "horizon_months": horizon * 12,
         "readout_gui_html": {
-            "formula": "(rollup.quick_win_savings_annual - rollup.move_incremental_delta_annual)"
+            "formula": "(rollup.quick_win_savings_annual - rollup.move_incremental_delta_annual"
+                       " + rollup.extra_seats_retired_annual)"
                        " * horizon_years",
             "sign": "positive = saving",
             "annual": decimal_str(gui_annual),

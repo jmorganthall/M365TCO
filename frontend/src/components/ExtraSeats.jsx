@@ -29,7 +29,8 @@ export default function ExtraSeats({ engagement, moneyUnit = 'mo' }) {
     <div className="card">
       <h2 style={{ marginTop: 0 }}>Seats that don't line up <Help k="tools.extra_seats" /></h2>
       <p className="hint">The new plans replace these tools, but each covers more seats than the people
-        in the groups who have it. If you say the extra seats aren't needed, the whole cost is shown as going away.</p>
+        in the groups who have it. Each person costs the tool's price per user either way; if you say the
+        extra seats aren't needed, they go too once every group that has the tool moves off it.</p>
       {err && <div className="err">{err}</div>}
       {shown.map((t) => (
         <div key={t.id} className="decision-row" style={{ padding: '.5rem 0', borderTop: '1px solid var(--line)' }}>
@@ -42,7 +43,7 @@ export default function ExtraSeats({ engagement, moneyUnit = 'mo' }) {
               onClick={() => answer(t, 'PeopleWhoStay')}>People who stay on {t.name}</button>
           </div>
           <small className="src">{t.extra_seats_answer === 'ExtraSeats'
-            ? 'The whole cost is spread over your people, so it can all go when they move.'
+            ? `${money(t.extra_annual, moneyUnit)} more goes once every group that has ${t.name} moves off it.`
             : `${t.extra_seats_answer ? '' : 'Not answered yet, so '}counted as people who stay: ${money(t.standing_annual, moneyUnit)} that no move removes.`}</small>
         </div>
       ))}

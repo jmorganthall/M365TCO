@@ -702,7 +702,8 @@ class _Context:
                 + cells([f["by_scenario"][s["scenario_id"]] for s in cols], f["total"]) + "</tr>"
                 for f in items)
 
-        delta = _f(r.get("net_tco_delta_annual"))            # cost-positive
+        extra = _f(r.get("extra_seats_retired_annual"))
+        delta = _f(r.get("net_tco_delta_annual")) + extra    # the moves alone, cost-positive
         gap = _f(r.get("quick_win_savings_annual")) - _f(r.get("freed_redundant_today_annual"))
         unused = _f(self.h.get("overlicensing_annual"))
         rr = _f(self.h.get("run_rate_annual"))
@@ -721,6 +722,9 @@ class _Context:
             + "</tr>"
             + "<tr class='subtotal'><td>Change from the new plans</td>"
             + cells([-_f(s["delta_annual"]) for s in cols], -delta) + "</tr>")
+        for x in r.get("extra_seats_retired") or []:
+            rows += (f"<tr><td>Extra {E(x['third_party_product_name'])} seats retired with it "
+                     f"({x['seats']:,} seats beyond these groups)</td>" + cells(None, x["annual"]) + "</tr>")
         if abs(gap) >= 0.5:
             rows += ("<tr><td>Tools retirable today that no plan change touches</td>"
                      + cells(None, gap) + "</tr>")
@@ -812,10 +816,15 @@ class _Context:
         by_move = sum(_f(f.get("move_unlocked_annual")) if f.get("already_covered")
                       else _f(f.get("credited_annual"))
                       for f in r.get("freed_third_party") or [])
+        extra = _f(r.get("extra_seats_retired_annual"))
         segs = [("now", "Retired at renewal — already covered", now),
                 ("move", "Retired by the new plans", by_move),
+                ("move", "Extra seats retired with their tools", extra),
                 ("reduced", "Remains on reduced tools", reduced_left),
                 ("kept", "Kept as is", kept)]
+        # Every amount is priced per user (D32), so today is what the parts add up
+        # to; it differs from the invoices only where Review flags a seat count.
+        today_total = sum(v for _, _, v in segs)
         bar = "".join(
             f"<td class='seg {k}' style='width:{v / today_total * 100:.2f}%'></td>"
             for k, _, v in segs if v > 0) if today_total else ""
@@ -830,7 +839,7 @@ class _Context:
         def row(d):
             label, cls = ACTION.get(d["disposition"], (d["disposition"], "keep"))
             unset = not d["covered_count"]
-            retired = "—" if unset else f"{min(d['displaced_users'], d['covered_count']):,}"
+            retired = "—" if unset else f"{d['displaced_users']:,}"
             kept_n = "—" if unset else f"{d['residual_count']:,}"
             basis = (f"Managed service · {_pct(d['tooling_pct'])} software share"
                      if d["is_managed"] else "Direct licence")

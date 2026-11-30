@@ -114,6 +114,16 @@ def result_to_dict(result: EngineResult) -> dict:
             "move_incremental_delta_annual": _num(
                 result.rollup.move_incremental_delta_annual
             ),
+            # The extra seats retired with their tools (ENGINE_SPEC 6.0a, D32): their
+            # own bridge row and headline item, in no persona's delta.
+            "extra_seats_retired_annual": _num(result.rollup.extra_seats_retired_annual),
+            "extra_seats_retired": [
+                {"third_party_product_id": x.third_party_product_id,
+                 "third_party_product_name": x.third_party_product_name,
+                 "seats": x.seats, "per_unit_annual_cost": _num(x.per_unit_annual_cost),
+                 "annual": _num(x.annual), "renewal_date": x.renewal_date}
+                for x in result.rollup.extra_seats_retired
+            ],
             "msft_uplift_annual": _num(result.rollup.msft_uplift_annual),
             "target_services_annual": _num(result.rollup.target_services_annual),
             "ecif_funding_low": _num(result.rollup.ecif_funding_low),

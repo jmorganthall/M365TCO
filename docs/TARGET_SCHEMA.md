@@ -1225,8 +1225,9 @@ the phase named there.
 - `i_persona_baseline` (G3): per persona, `microsoft_annual`, `tools_annual`,
   `total_annual`, `per_user_monthly`. Needs no scenario.
 - On each interpreted tool: `people_held` (Σ headcount of the personas it applies to),
-  `stated_seats`, `price_per_user` (D32), `extra_seats` and `extra_annual` (the
-  extra-seats line), `standing_seats` (extra seats that stay), and the seats source.
+  `stated_seats`, `cost_per_person` (the price per user, D32), `extra_seats` and
+  `extra_annual` (the extra-seats line), `standing_seats` (extra seats that stay), and
+  the seats source (`seats` when a seat count is given, else `personas`).
 - Findings: `extra_seats_unanswered` (G4), `tool_seats_short` (G5; a warning under
   D32, stating the people beyond the seats and the amount),
   `headcount_mismatch` (G8).

@@ -72,15 +72,16 @@ def test_untagged_current_license_counts_orgwide_and_is_retired():
     )
     res = compute(eng)
     sc = res.scenarios[0]
-    # 255 * 211.20 = 53856 attributed to the sole scenario persona (full share).
-    assert sc.current_microsoft_annual == D("53856.00")
-    assert sc.current_spend_annual == D("53856.00")
+    # Price per user × headcount (D32): 250 * 211.20 = 52800. The 5 seats beyond
+    # the people are in no persona's share (carried forward, D31).
+    assert sc.current_microsoft_annual == D("52800.00")
+    assert sc.current_spend_annual == D("52800.00")
     assert sc.target_spend_annual == D("180000.00")
-    # cost increase: 180000 - 53856 = 126144 (positive = costs more)
-    assert sc.delta_annual == D("126144.00")
+    # cost increase: 180000 - 52800 = 127200 (positive = costs more)
+    assert sc.delta_annual == D("127200.00")
     r = res.rollup
-    assert r.existing_microsoft_annual == D("53856.00")  # the "retired" line, non-zero
-    assert r.net_tco_delta_annual == D("126144.00")
+    assert r.existing_microsoft_annual == D("52800.00")  # the "retired" line, non-zero
+    assert r.net_tco_delta_annual == D("127200.00")
 
 
 def test_untagged_licence_is_shared_by_every_persona_not_only_the_movers():
@@ -597,12 +598,12 @@ def test_analyze_bundles_recommends_max_savings_no_gap():
     assert res[0].recommended is True
 
 
-def test_analyze_bundles_caps_credit_at_the_tools_covered_population():
+def test_analyze_bundles_credits_the_engines_share():
     """A recommendation is a promise about what the engine will compute once it is
-    applied, so the optimizer credits displacement by the ENGINE's rule (6.3a):
-    capped at the seats the tool actually covers. Crediting headcount x per-unit
-    would claim 4x the tool's whole cost for a 200-person persona on a 50-seat
-    tool — savings that vanish the moment the operator acts on them."""
+    applied, so the optimizer credits displacement by the ENGINE's rule (6.3a,
+    D32): headcount × the tool's price per user. A 200-person persona on a 50-seat
+    tool is credited 200 × $600 — four times the invoice, which Review warns about
+    (tool_seats_short) — exactly as the engine will once the plan is applied."""
     tool = ThirdPartyProduct(
         id="p", name="P", annual_cost=D("30000"), covered_count=50,
         delivered_outcome_ids=frozenset({A}),
@@ -615,9 +616,9 @@ def test_analyze_bundles_caps_credit_at_the_tools_covered_population():
         candidates=[CandidateBundle("E5", frozenset({A, B}), D("60"))],
         third_party_products=[tool],
     )
-    # 50 covered seats x $600/seat/yr = the tool's whole $30,000 — never more.
-    assert res[0].third_party_offset_annual == D("30000.00")
-    assert res[0].delta_annual == D("-18000.00")   # 200 x 60 target − 30,000 offset
+    # 200 people x $600 a user (30,000 / 50 seats).
+    assert res[0].third_party_offset_annual == D("120000.00")
+    assert res[0].delta_annual == D("-108000.00")   # 200 x 60 target − 120,000 offset
 
 
 def test_analyze_bundles_ignores_tools_another_persona_holds():
@@ -695,11 +696,12 @@ def test_analyze_bundles_net_increase_still_shows_added_outcomes():
     assert b.covers_all_required is True
 
 
-def test_offset_credit_caps_at_covered_population():
-    """Section 6.3a: a move can only retire seats the product actually covers.
-    Two personas (1000 + 250) both displace a tool covering 1000 seats at
-    $43/seat ($43,000/yr total): the credit must cap at $43,000 — never more
-    than the tool costs — allocated pro-rata by headcount (800/200 units)."""
+def test_offset_credit_is_price_per_user_times_headcount():
+    """Section 6.3a, D32: each displacing persona is credited its headcount × the
+    tool's price per user, with no cap at the tool's seats. Two personas (1000 +
+    250) both hold and displace a tool with 1000 seats at $43/seat: they are
+    credited 1000 × 43 and 250 × 43 — $6,750 more than the invoice, the 250
+    short seats Review names."""
     base = Persona(id="base", name="Baseline", headcount=1000)
     ctr = Persona(id="ctr", name="Contractor", headcount=250)
     jamf = ThirdPartyProduct(
@@ -715,13 +717,15 @@ def test_offset_credit_caps_at_covered_population():
     res = compute(_engagement([base, ctr], [jamf], [s1, s2]))
 
     freed = res.rollup.freed_third_party[0]
-    assert freed.credited_annual == D("43000.00")  # capped at the tool's cost
+    assert freed.credited_annual == D("53750.00")
     by_scen = {r.scenario_id: r for r in res.scenarios}
-    assert by_scen["s1"].offsets[0].credited_units == D("800.0000")
-    assert by_scen["s2"].offsets[0].credited_units == D("200.0000")
-    assert (by_scen["s1"].offsets[0].credited_offset_annual
-            + by_scen["s2"].offsets[0].credited_offset_annual) == D("43000.00")
-    # The bridge identity still holds with capped credits.
+    assert by_scen["s1"].offsets[0].credited_units == D("1000")
+    assert by_scen["s2"].offsets[0].credited_units == D("250")
+    assert by_scen["s1"].offsets[0].credited_offset_annual == D("43000.00")
+    assert by_scen["s2"].offsets[0].credited_offset_annual == D("10750.00")
+    # Everyone holding it moves off, so nothing remains.
+    assert res.dispositions[0].residual_count == 0
+    # The bridge identity holds.
     r = res.rollup
     assert r.net_tco_delta_annual == (
         r.target_microsoft_annual - r.existing_microsoft_annual
@@ -847,12 +851,13 @@ def test_displacement_respects_third_party_persona_tags():
     # Baseline gets the full credit; the Contractor gets nothing.
     assert by["s1"].offsets[0].credited_offset_annual == D("24000.00")
     assert by["s2"].offsets == []
-    # Untagged tool keeps the org-wide spread (regression guard).
+    # An untagged tool is every persona's, each at the price per user (D32):
+    # $24,000 / 1000 seats = $24 × 1000 and × 250.
     slack_org = replace(slack, persona_ids=frozenset())
     res2 = compute(_engagement([base, ctr], [slack_org], [s1, s2]))
     by2 = {r.scenario_id: r for r in res2.scenarios}
-    assert by2["s1"].offsets[0].credited_offset_annual == D("19200.00")
-    assert by2["s2"].offsets[0].credited_offset_annual == D("4800.00")
+    assert by2["s1"].offsets[0].credited_offset_annual == D("24000.00")
+    assert by2["s2"].offsets[0].credited_offset_annual == D("6000.00")
 
 
 def test_move_of_untagging_persona_does_not_retire_others_tool():
@@ -1503,8 +1508,11 @@ def test_population_traces_the_residual_to_personas_and_uncounted_people():
 def test_population_unassigned_goes_negative_when_tool_counts_fewer_users():
     d = _population_case(320)
     assert d.unassigned_count == -20
+    # Fewer seats than people is priced per user (D32): what stays is the 40
+    # people no move retires it for, each at the price per user.
     left = sum(p.headcount for p in d.population if p.status != "Replaced")
-    assert left + d.unassigned_count == d.residual_count == 20
+    assert d.residual_count == left == 40
+    assert d.residual_annual_cost == 40 * d.per_unit_annual_cost
 
 
 def test_population_lists_only_the_personas_a_tagged_tool_applies_to():
@@ -1576,3 +1584,87 @@ def test_practice_services_are_target_cost_but_never_microsoft():
     assert r.rollup.net_tco_delta_annual == (r.rollup.target_microsoft_annual + r.rollup.target_services_annual
                                              - r.rollup.existing_microsoft_annual
                                              - r.rollup.existing_third_party_annual)
+
+
+# ---- Price per user (ENGINE_SPEC 6.0a worked example, D32) -------------------
+
+def _okta(seats, *, extra_go=False):
+    kw = Persona(id="kw", name="Knowledge Workers", headcount=450)
+    okta = ThirdPartyProduct(id="okta", name="Okta", annual_cost=D("50000"),
+                             covered_count=seats, extra_seats_go=extra_go,
+                             delivered_outcome_ids=frozenset({IDENTITY}),
+                             persona_ids=frozenset({"kw"}))
+    s = PersonaScenario(id="s", persona_id="kw", target_sku_reference="E3",
+                        target_unit_price_annual=D("0"),
+                        target_covered_outcome_ids=frozenset({IDENTITY}))
+    return compute(_engagement([kw], [okta], [s]))
+
+
+def test_extra_seats_kept_when_unanswered():
+    res = _okta(500)
+    sc, d, r = res.scenarios[0], res.dispositions[0], res.rollup
+    assert d.per_unit_annual_cost == D("100")
+    assert sc.offsets[0].credited_offset_annual == D("45000.00")
+    assert (d.disposition, d.residual_count, d.residual_annual_cost) == (
+        Disposition.PARTIALLY_REDUCED, 50, D("5000.00"))
+    assert r.extra_seats_retired == [] and r.extra_seats_retired_annual == 0
+    assert r.net_tco_delta_annual == D("-45000.00")
+
+
+def test_extra_seats_retired_is_its_own_line_and_never_moves_the_price():
+    res = _okta(500, extra_go=True)
+    sc, d, r = res.scenarios[0], res.dispositions[0], res.rollup
+    # The persona's share is unchanged: the answer never moves the price per user.
+    assert d.per_unit_annual_cost == D("100")
+    assert sc.offsets[0].credited_offset_annual == D("45000.00")
+    assert sc.delta_annual == D("-45000.00")
+    assert d.disposition == Disposition.FULLY_ELIMINATED and d.residual_count == 0
+    (x,) = r.extra_seats_retired
+    assert (x.seats, x.annual) == (50, D("5000.00"))
+    assert r.extra_seats_retired_annual == D("5000.00")
+    assert r.net_tco_delta_annual == D("-50000.00")
+    assert r.net_tco_delta_annual == (r.target_microsoft_annual - r.existing_microsoft_annual
+                                      - r.existing_third_party_annual
+                                      - r.extra_seats_retired_annual)
+    items = {i.item_key: i for i in r.headline.items}
+    assert items["extra:okta"].kind == "extra_seats"
+    assert items["extra:okta"].annual_amount == D("5000.00")
+    assert r.headline.run_rate_annual == D("50000.00")
+
+
+def test_extra_seats_stay_while_any_holder_stays():
+    a = Persona(id="a", name="A", headcount=300)
+    b = Persona(id="b", name="B", headcount=150)
+    okta = ThirdPartyProduct(id="okta", name="Okta", annual_cost=D("50000"),
+                             covered_count=500, extra_seats_go=True,
+                             delivered_outcome_ids=frozenset({IDENTITY}))
+    s = PersonaScenario(id="s", persona_id="a", target_sku_reference="E3",
+                        target_unit_price_annual=D("0"),
+                        target_covered_outcome_ids=frozenset({IDENTITY}))
+    res = compute(_engagement([a, b], [okta], [s]))
+    assert res.rollup.extra_seats_retired == []
+    # B's 150 people and the 50 extra seats stay, each at $100.
+    assert res.dispositions[0].residual_annual_cost == D("20000.00")
+
+
+def test_fewer_seats_than_people_is_priced_per_user():
+    res = _okta(400)
+    sc, d = res.scenarios[0], res.dispositions[0]
+    assert d.per_unit_annual_cost == D("125")
+    # 450 × $125 = $56,250: $6,250 above the invoice, which Review names.
+    assert sc.offsets[0].credited_offset_annual == D("56250.00")
+    assert d.disposition == Disposition.FULLY_ELIMINATED and d.residual_count == 0
+
+
+def test_microsoft_line_is_price_per_seat_times_headcount():
+    """A per-user line with fewer seats than the people still prices each person
+    at its price per seat; a tenant-wide line spreads its cost over its people."""
+    kw = Persona(id="kw", name="KW", headcount=100)
+    lines = [CurrentLicenseLine(quantity_assigned=40, unit_price_paid_annual=D("120")),
+             CurrentLicenseLine(quantity_assigned=1, unit_price_paid_annual=D("1000"),
+                                coverage_scope=CoverageScope.TENANT_WIDE)]
+    s = PersonaScenario(id="s", persona_id="kw", target_sku_reference="E3",
+                        target_unit_price_annual=D("0"))
+    eng = Engagement(id="e", personas=[kw], third_party_products=[], scenarios=[s],
+                     current_licenses=lines)
+    assert compute(eng).scenarios[0].current_microsoft_annual == D("13000.00")

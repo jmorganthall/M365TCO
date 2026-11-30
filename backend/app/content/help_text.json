@@ -133,7 +133,7 @@
     },
     "tools.covers": {
       "ask": "Only if it differs from the personas' headcount: how many people does it cover?",
-      "why": "Sets the cost per person. Blank uses the headcount of the personas that use it."
+      "why": "Sets the price per user: the cost ÷ these seats, and each person in the personas who have it costs that. Blank uses the headcount of the personas that use it."
     },
     "tools.contract": {
       "ask": "Can that cost be broken down?",
@@ -141,7 +141,7 @@
     },
     "tools.extra_seats": {
       "ask": "The tool covers more seats than the people in the groups who have it. What are the other seats?",
-      "why": "Extra seats nobody needs: the whole cost is spread over your people, so it can all go when they move. People who stay on the tool: their seats keep costing the same after the move."
+      "why": "Each person in the groups costs the tool's price per user either way. Extra seats nobody needs: they go too once every group that has the tool moves off it, a saving of their own. People who stay on the tool: their seats keep costing the same after the move."
     },
     "tools.tooling_pct": {
       "ask": "For a managed service: what share of the price is the software itself?",

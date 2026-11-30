@@ -353,8 +353,10 @@ credited as reduced by an unrelated persona's move.
 ```
 displacing = in-scope scenarios s where displaces_for(s, product)   # persona-scoped (6.3a)
 displaced_users = Σ headcount(persona(s)) for s in displacing
-residual_count  = max(covered_count - displaced_users, 0)
-if extra_retired (6.0a): residual_count = 0     # the extra seats go with the tool
+people_held     = Σ headcount over the personas the product applies to
+extra_seats     = max(covered_count − people_held, 0)
+residual_count  = (people_held − displaced_users)               # priced per user (D32)
+                + (0 if extra_retired (6.0a) else extra_seats)   # extra seats go only with every holder
 
 # Like for like (GUIDED_PLAN G7): no operator override. Seats beyond the personas
 # are answered once as the tool's extra_seats_answer (6.0a); the answer decides only
@@ -398,8 +400,10 @@ over_licensed_only      = remaining_persona_count = 0 and unassigned_count > 0
 
 Because carve-outs take their seats out of the parent, persona headcounts are
 disjoint, so `Σ headcount over non-Replaced population + unassigned_count =
-covered_count − displaced_users` — exactly the pre-clamp residual (and, before any
-override, `residual_count` whenever that is positive). A negative
+covered_count − displaced_users`. When the product has at least as many seats as its
+people and its extra seats stay, that is exactly `residual_count`; with fewer seats
+(negative `unassigned_count`) the residual is the non-Replaced headcount, each
+priced per user (D32), and `uncovered_count` equals `residual_count`. A negative
 `unassigned_count` means the product counts fewer users than the personas holding
 it.
 
@@ -595,10 +599,11 @@ freed_third_party = [ {product,
 # 6.8a Headline decomposition — "retire today" vs "the moves", never
 # double-counting a dollar:
 freed_redundant_today_annual  = Σ redundant_today_annual over freed_third_party
-move_incremental_delta_annual = net_tco_delta_annual + freed_redundant_today_annual
+move_incremental_delta_annual = Σ delta_annual over IN-SCOPE scenarios
+                                + freed_redundant_today_annual
 # (per scenario: move_incremental_delta_annual = delta_annual + Σ its offsets'
 #  redundant_today_annual). The identity holds by construction:
-#  net = move_incremental − freed_redundant_today.
+#  net = move_incremental − freed_redundant_today − extra_seats_retired_annual.
 
 # 6.8b ECIF projected funding — the net uplift in annual Microsoft spend and the
 # ONE-TIME fund Microsoft may co-invest (ECIF) against it. Uplift is the pure
@@ -879,7 +884,7 @@ properties below on every result. ~1.27M engagements:
 | Invariant | Claim |
 | --- | --- |
 | `bridge` | `net = target_MS − existing_MS − existing_3P − extra_seats_retired` (§6.8) |
-| `headline-decomposition` | `net = move value − free-today` (§6.8a) |
+| `headline-decomposition` | `net = move value − free-today − extra seats retired` (§6.8a) |
 | `delta-sum` | the in-scope scenario deltas, less the extra seats retired, sum to the net |
 | `price-per-user` *(D32)* | every persona's share of a tool or licence line is its price per user × headcount; no answer changes a price per user |
 | `extra-seats-separate` *(D32)* | the extra seats are in no persona's share or delta, and are retired only when every persona holding the tool or line retires it |

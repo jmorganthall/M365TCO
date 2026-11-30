@@ -34,6 +34,13 @@ def test_sweep_covers_the_relationship_space(swept):
     assert swept["total"] > 3000
 
 
+def test_sweep_reaches_extra_seats_retired():
+    """The extra-seats line (D32) must be exercised, not vacuously absent."""
+    from tco_engine import compute
+    assert any(compute(c.engagement).rollup.extra_seats_retired
+               for c in sweep.iter_cases("ci"))
+
+
 def test_no_invariant_violations_across_the_sweep(swept):
     failures = swept["failures"]
     if failures:
@@ -44,16 +51,20 @@ def test_no_invariant_violations_across_the_sweep(swept):
 
 
 @pytest.mark.parametrize("invariant", [
-    "bridge",                    # net = target − existing MS − existing 3P
-    "headline-decomposition",    # net = move value − free-today
+    "bridge",                    # net = target − existing MS − existing 3P − extra seats
+    "headline-decomposition",    # net = move value − free-today − extra seats
+    "delta-sum",                 # Σ persona deltas − extra seats = net
     "quick-win-total",           # Σ credited = the headline
-    "qw-seat-bounds",            # 0 ≤ displaced ≤ covered
+    "qw-seat-bounds",            # 0 ≤ displaced ≤ the people who hold the tool
     "qw-population",             # displaced ≤ the headcount that uses the tool
     "qw-entitlement",            # displaced ≤ seats the covering licences entitle
     "freed-split",               # free-today + move-unlocked = credited
-    "freed-cap",                 # credit never exceeds what the tool costs
-    "offset-units",              # allocated units never exceed the covered population
-    "current-ms-conservation",   # attributed spend never exceeds actual spend
+    "freed-cap",                 # credit never exceeds price per user × the holders (D32)
+    "offset-units",              # a persona's offset units are its headcount (D32)
+    "offset-dollars",            # a persona's offset is its share: headcount × price per user
+    "current-ms-conservation",   # attributed Microsoft spend is price per user × people (D32)
+    "price-per-user",            # no answer moves a tool's price per user (D32)
+    "extra-seats-separate",      # extra seats retire alone, only when every holder moves
     "order-dependence",          # shuffling the inputs changes nothing
     "timed-runrate",             # untimed, the headline is quick wins + move value
     "timed-sum",                 # the headline is the sum of its timed items
