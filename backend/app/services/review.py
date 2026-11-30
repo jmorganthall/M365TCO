@@ -90,8 +90,9 @@ def review(db: Session, engagement_id: str) -> dict:
         elif f.code == "tool_seats_short":
             check(f.code, f.step,
                   f"{x['name']} covers {x['seats']:,} seats, but the groups given it have {x['held']:,} people. "
-                  f"The numbers follow the cost-per-user method and are sound, but the seat count doesn't "
-                  f"match today's reality: should part of a group be split off?", "info")
+                  f"Each person is priced at its cost per user, so these groups' cost is "
+                  f"${float(x['over_annual']):,.0f} a year above the invoice ({x['short']:,} people with no "
+                  f"seat). Correct the seat count, or give the tool only to the groups that have it.")
         elif f.code == "extra_seats_unanswered":
             check(f.code, f.step,
                   f"{x['name']} covers {x['seats']:,} seats; the groups given it have {x['held']:,} people. "
@@ -108,10 +109,17 @@ def review(db: Session, engagement_id: str) -> dict:
                   f"{x['name']} isn't assigned to any persona, so it is counted across every persona. "
                   f"Say which personas get it.")
         elif f.code == "seats_vs_headcount":
-            check(f.code, f.step,
-                  f"{x['name']}: {x['assigned']:,} seats are assigned, but the personas that get "
-                  f"it have {x['headcount']:,} people. Adjust the seats, or split the persona if only some of "
-                  f"them hold it.", "info")
+            if x.get("short"):
+                check(f.code, f.step,
+                      f"{x['name']}: {x['assigned']:,} seats are assigned, but the personas that get it have "
+                      f"{x['headcount']:,} people. Each person is priced at the price per seat, so these "
+                      f"personas' cost is ${float(x['over_annual']):,.0f} a year above the licence's. Adjust "
+                      f"the seats, or split the persona if only some of them hold it.")
+            else:
+                check(f.code, f.step,
+                      f"{x['name']}: {x['assigned']:,} seats are assigned, but the personas that get "
+                      f"it have {x['headcount']:,} people. Adjust the seats, or split the persona if only "
+                      f"some of them hold it.", "info")
         elif f.code == "unused_seats_unanswered":
             check(f.code, f.step,
                   f"{x['name']}: {x['unused']:,} seats are paid for but not assigned. Kept on purpose, or not needed?")

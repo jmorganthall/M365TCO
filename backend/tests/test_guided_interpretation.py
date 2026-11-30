@@ -1,5 +1,5 @@
-"""ENGINE_SPEC 6.0a / GUIDED_PLAN G2–G6, G8: the one splitting rule for a tool's
-cost, the seat-mismatch answer, the persona baseline and the headcount check."""
+"""ENGINE_SPEC 6.0a / GUIDED_PLAN G2–G6, G8, G26: a tool's price per user, the
+seat-mismatch answer, the persona baseline and the headcount check."""
 
 from decimal import Decimal as D
 
@@ -31,30 +31,31 @@ def _plan(pid, bundle):
 
 
 def test_rule_table():
-    assert people_covered(1200, None, None) == (1200, "personas")
-    assert people_covered(1200, 1000, None) == (1200, "personas")
-    assert people_covered(1200, 1500, None) == (1500, "override")
-    assert people_covered(1200, 1500, "PeopleWhoStay") == (1500, "override")
-    assert people_covered(1200, 1500, "ExtraSeats") == (1200, "extra_seats")
+    # D32: the seats the price per user is taken over; no answer moves it.
+    assert people_covered(1200, None) == (1200, "personas")
+    assert people_covered(1200, 1000) == (1000, "seats")
+    assert people_covered(1200, 1500) == (1500, "seats")
 
 
 def test_cost_is_never_lost():
     for answer in (None, "ExtraSeats", "PeopleWhoStay"):
         i = interpret(_raw(tools=(_tool(extra_seats_answer=answer),)))
         t = i.tool("t")
-        total = sum(i.tool_shares.values()) + t.standing_annual
+        assert t.cost_per_person == D("100")          # 150,000 / 1,500 whatever the answer
+        total = sum(i.tool_shares.values()) + t.extra_annual
         assert abs(total - t.effective_annual_cost) < D("0.01")
 
 
-def test_extra_seats_spreads_the_whole_cost_and_a_full_move_retires_it():
+def test_extra_seats_are_their_own_line_and_a_full_move_retires_them():
     i = interpret(_raw(tools=(_tool(extra_seats_answer="ExtraSeats"),),
                        scenarios=(_plan("kw", "e5"), _plan("fl", "e5"))))
-    assert i.tool("t").standing_seats == 0
+    assert i.tool("t").standing_seats == 0 and i.tool("t").extra_annual == D("30000")
     r = compute(to_engine(i))
     d = next(d for d in r.dispositions if d.third_party_product_id == "t")
     assert d.residual_count == 0
     offset = sum(o.credited_offset_annual for s in r.scenarios for o in s.offsets)
-    assert offset == D("150000.00")
+    assert offset == D("120000.00")                    # the people, at $100 each
+    assert r.rollup.extra_seats_retired_annual == D("30000.00")
 
 
 def test_people_who_stay_keep_their_seats_cost():
@@ -73,7 +74,9 @@ def test_partial_move_keeps_the_unmoved_personas_share():
                        scenarios=(_plan("kw", "e5"), _plan("fl", "f3"))))
     r = compute(to_engine(i))
     offset = sum(o.credited_offset_annual for s in r.scenarios for o in s.offsets)
-    assert offset == D("125000.00")     # 1000 / 1200 of 150,000
+    assert offset == D("100000.00")     # 1000 people × $100
+    # Frontline still holds the tool, so the extra seats stay with it.
+    assert r.rollup.extra_seats_retired == []
 
 
 def test_extra_seats_question_only_when_a_move_retires_it():
@@ -89,10 +92,13 @@ def test_extra_seats_question_only_when_a_move_retires_it():
     assert not [f for f in matched.findings if f.code == "extra_seats_unanswered"]
 
 
-def test_fewer_seats_than_people_is_noted_not_asked():
+def test_fewer_seats_than_people_is_priced_per_user_and_warned():
     i = interpret(_raw(tools=(_tool(covered_count_override=1000),)))
-    assert i.tool("t").people_covered == 1200
-    assert [f.code for f in i.findings if f.tool_id == "t" and f.code == "tool_seats_short"]
+    t = i.tool("t")
+    assert t.people_covered == 1000 and t.cost_per_person == D("150")
+    assert sum(i.tool_shares.values()) == D("180000")  # 1,200 × $150: $30,000 above the invoice
+    (f,) = [f for f in i.findings if f.tool_id == "t" and f.code == "tool_seats_short"]
+    assert f.severity == "warn" and f.facts["short"] == 200 and f.facts["over_annual"] == "30000.00"
 
 
 def test_baseline_per_persona():

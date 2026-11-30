@@ -35,11 +35,9 @@ def _money(value: Decimal) -> Decimal:
 class OffsetDetail:
     """One displaced third-party product credited against a persona scenario.
 
-    Credits are CAPPED at the product's covered population (Section 6.3a): a
-    move can only retire seats the product actually covers, so when the
-    displacing personas' combined headcount exceeds covered_count each
-    scenario's credited units scale pro-rata by headcount (hence Decimal).
-    The credit further splits into the portion that is redundant TODAY (the
+    The credit is the persona's share (Section 6.3a, D32): its headcount × the
+    product's price per user, exactly what its baseline carries. There is no cap
+    at the product's seats. The credit further splits into the portion that is redundant TODAY (the
     quick-win seats — current licensing already covers them) and the portion
     the move itself unlocks, so readouts reconcile exactly with Quick Wins."""
 
@@ -123,6 +121,20 @@ class ProductDispositionResult:
 
 
 @dataclass
+class ExtraSeatsRetired:
+    """A tool's seats beyond the people holding it, retired with the tool
+    (ENGINE_SPEC 6.0a, D32): the customer said they are just extra and every
+    persona holding the tool moves off it. A saving of its own, in no persona."""
+
+    third_party_product_id: str
+    third_party_product_name: str
+    seats: int
+    per_unit_annual_cost: Decimal
+    annual: Decimal
+    renewal_date: Optional[str]
+
+
+@dataclass
 class EliminatedRenewal:
     third_party_product_id: str
     third_party_product_name: str
@@ -200,6 +212,7 @@ class RollupResult:
     #   net_tco_delta_annual = target_microsoft_annual
     #                        - existing_microsoft_annual
     #                        - existing_third_party_annual
+    #                        - extra_seats_retired_annual
     existing_microsoft_annual: Decimal
     existing_third_party_annual: Decimal
     target_microsoft_annual: Decimal
@@ -214,9 +227,14 @@ class RollupResult:
     # value with that portion added back. By construction:
     #   net_tco_delta_annual = move_incremental_delta_annual
     #                        - freed_redundant_today_annual
+    #                        - extra_seats_retired_annual
     # so "retire today" + "the moves" never double-count a dollar.
     freed_redundant_today_annual: Decimal = Decimal("0")
     move_incremental_delta_annual: Decimal = Decimal("0")
+    # The extra seats retired with their tools (6.0a, D32): their own bridge row,
+    # in no persona's delta. net_tco_delta_annual already subtracts them.
+    extra_seats_retired_annual: Decimal = Decimal("0")
+    extra_seats_retired: list[ExtraSeatsRetired] = field(default_factory=list)
     # ECIF projected funding (Section 6.8b). The net uplift in annual Microsoft
     # spend (target − current) is the ANNUAL basis; ECIF itself is a ONE-TIME fund
     # Microsoft may invest against that uplift to accelerate adoption, sized at ~1/N
@@ -332,8 +350,9 @@ def _quick_win_seats(
             unmet[pid] -= take
             seats -= take
 
+    # No cap at the tool's seats: each person is priced per user (D32).
     covered = sum(personas[pid].headcount for pid in pop) - sum(unmet.values())
-    return min(product.covered_count, covered), covers
+    return covered, covers
 
 
 def compute(engagement: Engagement) -> EngineResult:
@@ -342,6 +361,7 @@ def compute(engagement: Engagement) -> EngineResult:
     # ----- Per-product dispositions (Section 6.4), in-scope set only -----
     # Precompute, per product, the in-scope scenarios that displace it.
     dispositions: list[ProductDispositionResult] = []
+    extra_retired: dict[str, int] = {}
     displacing_scenarios_by_product: dict[str, list[PersonaScenario]] = {}
 
     for product in engagement.third_party_products:
@@ -381,15 +401,23 @@ def compute(engagement: Engagement) -> EngineResult:
                 persona_id=persona.id, persona_name=persona.name,
                 headcount=persona.headcount, status=status,
                 missing_outcome_ids=missing))
-        unassigned_count = product.covered_count - sum(p.headcount for p in population)
+        people_held = sum(p.headcount for p in population)
+        unassigned_count = product.covered_count - people_held
         per_unit = product.per_unit_annual_cost
-        uncovered_count = max(product.covered_count - displaced_users, 0)
         remaining_persona_count = sum(p.headcount for p in population if p.status != "Replaced")
         replaced_count = sum(p.headcount for p in population if p.status == "Replaced")
 
         # Like for like (GUIDED_PLAN G7): no operator decision changes a tool's
-        # disposition. What stays is the seats no move retires.
-        residual_count = max(product.covered_count - displaced_users, 0)
+        # disposition. What stays is priced per user (D32): the people no move
+        # retires it for, plus the extra seats beyond the people holding it —
+        # unless the customer said those are just extra and every holder moves off.
+        extra_seats = max(product.covered_count - people_held, 0)
+        extra_go = (product.extra_seats_go and extra_seats > 0 and population
+                    and all(p.status == "Replaced" for p in population))
+        if extra_go:
+            extra_retired[product.id] = extra_seats
+        residual_count = (people_held - displaced_users) + (0 if extra_go else extra_seats)
+        uncovered_count = residual_count
 
         if displaced_users == 0:
             # The move doesn't touch this tool — the customer keeps paying it.
@@ -472,14 +500,12 @@ def compute(engagement: Engagement) -> EngineResult:
         sum((q.credited_annual for q in quick_wins), Decimal("0"))
     )
 
-    # ----- Displacement credit allocation (Section 6.3a) -----
-    # A move can only retire seats the product actually covers, so a product's
-    # total credit caps at covered_count × per_unit (never more than the tool
-    # costs). When the displacing personas' combined headcount exceeds the
-    # covered population, each scenario's units scale pro-rata by headcount.
-    # Each credit also splits into the portion redundant TODAY (the quick-win
-    # seats) vs what the move unlocks, allocated cumulatively so every
-    # product's parts sum exactly to its capped total (no rounding drift).
+    # ----- Displacement credit allocation (Section 6.3a, D32) -----
+    # Each displacing persona is credited its share: headcount × the product's
+    # price per user, with no cap at the product's seats. Each credit also splits
+    # into the portion redundant TODAY (the quick-win seats) vs what the move
+    # unlocks, allocated cumulatively so every product's parts sum exactly (no
+    # rounding drift).
     qw_today = {q.third_party_product_id: q.displaced_today for q in quick_wins}
     offset_alloc: dict[tuple[str, str], tuple[Decimal, Decimal, Decimal]] = {}
     for product in engagement.third_party_products:
@@ -487,53 +513,40 @@ def compute(engagement: Engagement) -> EngineResult:
         if not displacing:
             continue
         per_unit = product.per_unit_annual_cost
-        covered = Decimal(product.covered_count)
-        total_hc = sum(personas[s.persona_id].headcount for s in displacing)
-        if product.covered_count == 0 or total_hc == 0:
-            scale = Decimal(0)
-        elif total_hc <= product.covered_count:
-            scale = Decimal(1)
-        else:
-            scale = covered / Decimal(total_hc)
-        effective_units = min(Decimal(total_hc), covered)
-        today_units = min(Decimal(qw_today.get(product.id, 0)), effective_units)
+        total_hc = Decimal(sum(personas[s.persona_id].headcount for s in displacing))
+        today_units = min(Decimal(qw_today.get(product.id, 0)), total_hc)
         cum_units = Decimal(0)
         assigned_credit = Decimal(0)
         assigned_today = Decimal(0)
         for s in displacing:
             hc = Decimal(personas[s.persona_id].headcount)
-            cum_units += hc * scale
+            cum_units += hc
             credit_target = _money(cum_units * per_unit)
             credit = credit_target - assigned_credit
             assigned_credit = credit_target
-            if effective_units > 0:
-                today_target = _money(
-                    today_units * cum_units / effective_units * per_unit
-                )
+            if total_hc > 0:
+                today_target = _money(today_units * cum_units / total_hc * per_unit)
             else:
                 today_target = Decimal("0.00")
             today = today_target - assigned_today
             assigned_today = today_target
-            offset_alloc[(product.id, s.id)] = (
-                (hc * scale).quantize(Decimal("0.0001")),
-                credit,
-                today,
-            )
+            offset_alloc[(product.id, s.id)] = (hc, credit, today)
 
     # ----- Per-persona scenario math (Section 6.2 / 6.3) -----
     # An UNTAGGED current licence — entered without attributing it to a persona —
-    # is Org-wide (TARGET_SCHEMA D12): it applies to EVERY persona and its cost is
-    # shared by headcount across all of them, the same reading the quick-win
-    # coverage (6.10), the seat cap and Review use. A persona without a scenario
-    # keeps its share (it isn't moving), so a move retires only its own share.
-
-    # Each line's split across the personas it applies to, by headcount — the one
-    # definition (tco_engine/rules.headcount_shares), shared with the interpreter.
-    # A single-persona line counts in full; a shared line is never double-counted;
-    # with no headcount among them the line splits evenly so no cost is lost.
+    # is Org-wide (TARGET_SCHEMA D12): it applies to EVERY persona, the same
+    # reading the quick-win coverage (6.10), the seat cap and Review use. A
+    # persona without a scenario keeps its share (it isn't moving), so a move
+    # retires only its own share.
+    #
+    # Each persona's share is the line's price per user × its headcount (6.0,
+    # D32): a per-user line's price per seat; a tenant-wide line's cost spread over
+    # the people it applies to (the one definition, tco_engine/rules.headcount_shares,
+    # shared with the interpreter). Seats beyond the people are in no share.
     hc = {pid: p.headcount for pid, p in personas.items()}
     line_shares = [
         headcount_shares(list(line.persona_ids) or list(personas), hc)
+        if line.coverage_scope is CoverageScope.TENANT_WIDE else None
         for line in engagement.current_licenses
     ]
 
@@ -547,14 +560,16 @@ def compute(engagement: Engagement) -> EngineResult:
         for line, shares in zip(engagement.current_licenses, line_shares):
             if not applies_to(line.persona_ids, persona.id):
                 continue
-            line_total = Decimal(line.quantity_assigned) * line.unit_price_paid_annual
-            current_ms += line_total * shares.get(persona.id, Decimal(0))
+            if shares is None:   # per user: price per seat × headcount
+                current_ms += line.unit_price_paid_annual * Decimal(persona.headcount)
+            else:
+                line_total = Decimal(line.quantity_assigned) * line.unit_price_paid_annual
+                current_ms += line_total * shares.get(persona.id, Decimal(0))
 
-        # Linear-by-user offset, capped at the covered population (Sections
-        # 6.3 / 6.3a): each product this scenario displaces credits its
-        # allocated units × per_unit_annual_cost. In-scope scenarios use the
-        # pro-rata allocation precomputed above; an out-of-scope what-if row
-        # caps individually at covered_count (it has no share of the pool).
+        # Linear-by-user offset (Sections 6.3 / 6.3a, D32): each product this
+        # scenario displaces credits headcount × per_unit_annual_cost. In-scope
+        # scenarios use the allocation precomputed above (it also splits off the
+        # quick-win portion); an out-of-scope what-if row credits the same.
         offsets: list[OffsetDetail] = []
         offset_total = Decimal("0")
         for product in engagement.third_party_products:
@@ -569,7 +584,7 @@ def compute(engagement: Engagement) -> EngineResult:
                 if alloc is not None:
                     units, credited, today = alloc
                 else:
-                    units = Decimal(min(persona.headcount, product.covered_count))
+                    units = Decimal(persona.headcount)
                     credited = _money(units * per_unit)
                     today = Decimal("0.00")
                 offset_total += credited
@@ -618,12 +633,24 @@ def compute(engagement: Engagement) -> EngineResult:
         )
 
     # ----- Rollup (Section 6.8) with integrity rules (Section 6.9) -----
-    net_delta = _money(
+    # The extra seats retired with their tools (6.0a, D32): in no persona.
+    products = {p.id: p for p in engagement.third_party_products}
+    extra_seats_retired = [
+        ExtraSeatsRetired(
+            third_party_product_id=pid, third_party_product_name=products[pid].name,
+            seats=seats, per_unit_annual_cost=products[pid].per_unit_annual_cost,
+            annual=_money(Decimal(seats) * products[pid].per_unit_annual_cost),
+            renewal_date=products[pid].renewal_date)
+        for pid, seats in extra_retired.items()
+    ]
+    extra_annual = _money(sum((x.annual for x in extra_seats_retired), Decimal("0")))
+    moves_delta = _money(
         sum(
             (r.delta_annual for r in scenario_results if r.in_scope),
             Decimal("0"),
         )
     )
+    net_delta = _money(moves_delta - extra_annual)
 
     fully_eliminated = [
         d for d in dispositions if d.disposition == Disposition.FULLY_ELIMINATED
@@ -750,14 +777,17 @@ def compute(engagement: Engagement) -> EngineResult:
             sum((f.redundant_today_annual for f in freed_third_party), Decimal("0"))
         ),
         move_incremental_delta_annual=_money(
-            net_delta
+            moves_delta
             + sum((f.redundant_today_annual for f in freed_third_party), Decimal("0"))
         ),
+        extra_seats_retired_annual=extra_annual,
+        extra_seats_retired=extra_seats_retired,
         msft_uplift_annual=msft_uplift,
         target_services_annual=target_services,
         ecif_funding_low=ecif_low,
         ecif_funding_high=ecif_high,
-        headline=timed_headline(engagement, scenario_results, quick_wins),
+        headline=timed_headline(engagement, scenario_results, quick_wins,
+                                extra_seats_retired),
     )
 
     return EngineResult(

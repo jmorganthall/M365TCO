@@ -87,11 +87,17 @@ def build_xlsx(engagement: models.Engagement, result: dict, interpreted) -> byte
         rollup["existing_microsoft_annual"] + rollup["existing_third_party_annual"],
     ])
     wr.append(["Target Microsoft licensing (annual, in scope)", rollup["target_microsoft_annual"]])
+    for x in rollup.get("extra_seats_retired") or []:
+        wr.append([f"Extra seats retired with {x['third_party_product_name']} ({x['seats']:,} seats, "
+                   "in no persona)", -x["annual"]])
     wr.append(["Net TCO delta (annual) — negative = saving", rollup["net_tco_delta_annual"]])
     wr.append(["  of which: quick wins (retirable today, no move)",
                -(rollup.get("freed_redundant_today_annual", 0) or 0)])
     wr.append(["  of which: the moves' own value (excl. quick wins)",
                rollup.get("move_incremental_delta_annual", 0) or 0])
+    if rollup.get("extra_seats_retired_annual"):
+        wr.append(["  of which: extra seats retired (in no persona)",
+                   -rollup["extra_seats_retired_annual"]])
     # The headline (ENGINE_SPEC 6.11) — the run rate first, then the ramp.
     # Savings-positive, unlike the cost-change deltas above.
     h = rollup.get("headline") or {}

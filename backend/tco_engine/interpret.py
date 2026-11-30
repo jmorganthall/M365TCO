@@ -269,20 +269,22 @@ class ITool:
     tooling_source: str                 # "tool" | "engagement"
     effective_annual_cost: Decimal
     people_covered: int
-    covered_source: str                 # "override" | "personas" | "extra_seats"  (ENGINE_SPEC 6.0a)
-    cost_per_person: Decimal
+    covered_source: str                 # "seats" | "personas"  (ENGINE_SPEC 6.0a)
+    cost_per_person: Decimal            # the price per user (D32)
     applies_to: tuple[str, ...]         # persona ids, Org-wide expanded
     assumed: bool                       # untagged, read as Org-wide
     delivered_outcome_ids: frozenset[str]
     personas_headcount: int = 0         # the tagged personas' headcount
     # ENGINE_SPEC 6.0a: the headcount of the personas it applies to (Org-wide = all),
-    # the seat count the customer gave (None = not given), and the seats beyond the
-    # personas that stay on the tool (their cost is in no persona's share).
+    # the seat count the customer gave (None = not given), the seats beyond the
+    # personas (the extra-seats line, in no persona's share) and those of them that
+    # stay on the tool (all of them unless answered ExtraSeats).
     people_held: int = 0
     stated_seats: Optional[int] = None
     standing_seats: int = 0
     standing_annual: Decimal = Decimal("0")
     extra_seats: int = 0                # stated seats beyond people_held (asked about, G4)
+    extra_annual: Decimal = Decimal("0")  # extra_seats × the price per user (D32)
     extra_seats_answer: Optional[str] = None   # the customer's answer, as entered
     contract_id: Optional[str] = None          # a cost line of this contract (G12)
     managed_share_of: Optional[str] = None     # the managed share of this managed tool (G14)
@@ -522,15 +524,14 @@ class Interpreted:
 # The rules
 # ---------------------------------------------------------------------------
 
-def people_covered(held: int, stated: Optional[int], extra_seats_answer: Optional[str]) -> tuple[int, str]:
-    """ENGINE_SPEC 6.0a: the one splitting rule. A tool's cost lands on the personas
-    that hold it unless the customer says seats beyond them belong to people who stay
-    on it (or hasn't answered, which is read the cautious way)."""
-    if stated is None or stated <= held:
+def people_covered(held: int, stated: Optional[int]) -> tuple[int, str]:
+    """ENGINE_SPEC 6.0a, D32: the seats a tool's price per user is taken over — the
+    seat count the customer gave, else the people in the personas that hold it (G6).
+    No answer moves it: extra seats are their own line, fewer seats than people is
+    priced per user and flagged."""
+    if stated is None:
         return held, "personas"
-    if extra_seats_answer == "ExtraSeats":
-        return held, "extra_seats"
-    return stated, "override"
+    return stated, "seats"
 
 
 def _read_line(line: RawLicenseLine, coverage: dict[str, frozenset[str]]):
@@ -658,8 +659,15 @@ def interpret(raw: RawEngagement) -> Interpreted:
         )
         lines.append(il)
         if il.in_scope:
-            for pid, frac in headcount_shares(list(applies), headcount).items():
-                licence_shares[(line.id, pid)] = il.annual_cost * frac
+            # D32: a per-user line's price per seat × headcount; a tenant-wide line's
+            # cost spread over the people it applies to. Seats beyond the people are
+            # in no share (carried forward, D31).
+            if line.coverage_scope == "TenantWide":
+                for pid, frac in headcount_shares(list(applies), headcount).items():
+                    licence_shares[(line.id, pid)] = il.annual_cost * frac
+            else:
+                for pid in applies:
+                    licence_shares[(line.id, pid)] = effective * Decimal(headcount.get(pid, 0))
 
     # ---- Tools --------------------------------------------------------------
     tools: list[ITool] = []
@@ -675,10 +683,11 @@ def interpret(raw: RawEngagement) -> Interpreted:
         assumed = not t.persona_ids
         applies = everyone if assumed else tagged
         held = sum(headcount[p] for p in applies)
-        covered, covered_source = people_covered(held, t.covered_count_override,
-                                                 t.extra_seats_answer)
+        covered, covered_source = people_covered(held, t.covered_count_override)
         per_person = cost_per_person(effective, covered)
-        standing = max(covered - held, 0)
+        extra = max(covered - held, 0)
+        # Extra seats the customer hasn't said are just extra stay on the tool.
+        standing = 0 if t.extra_seats_answer == "ExtraSeats" else extra
         tools.append(ITool(
             id=t.id, name=t.name, annual_cost=annual, tooling_pct=tooling,
             tooling_source=tooling_source, effective_annual_cost=effective,
@@ -688,14 +697,13 @@ def interpret(raw: RawEngagement) -> Interpreted:
             personas_headcount=sum(headcount[p] for p in tagged),
             people_held=held, stated_seats=t.covered_count_override,
             standing_seats=standing, standing_annual=per_person * Decimal(standing),
-            extra_seats=max((t.covered_count_override or 0) - held, 0),
+            extra_seats=extra, extra_annual=per_person * Decimal(extra),
             extra_seats_answer=t.extra_seats_answer,
             contract_id=t.contract_id, renewal_date=t.renewal_date,
             managed_share_of=t.id[len(MANAGED_PREFIX):] if t.id.startswith(MANAGED_PREFIX) else None,
         ))
-        # Definition 7 (ENGINE_SPEC 6.0a): a persona's share is cost per person × its
-        # headcount. Only seats the customer says belong to people who stay on the
-        # tool (standing seats) are nobody's share.
+        # Definition 7 (ENGINE_SPEC 6.0a, D32): a persona's share is the price per
+        # user × its headcount. Extra seats beyond the people are nobody's share.
         for pid in applies:
             tool_shares[(t.id, pid)] = per_person * Decimal(headcount.get(pid, 0))
 
@@ -891,9 +899,15 @@ def _findings(raw, lines, tools, scenarios, tables, seat_caps, contracts=(), quo
         elif rl.coverage_scope != "TenantWide":
             hc = sum(headcount[pid] for pid in l.applies_to)
             if rl.quantity_assigned != hc:
-                f.append(IFinding("seats_vs_headcount", "groups", "info", licence_id=l.id,
+                # D32: fewer seats than people is priced per user, so the groups' cost
+                # is above the licence's by the missing seats (a warning).
+                short = max(hc - rl.quantity_assigned, 0)
+                f.append(IFinding("seats_vs_headcount", "groups", "warn" if short else "info",
+                                  licence_id=l.id,
                                   facts={"name": name, "assigned": rl.quantity_assigned,
-                                         "headcount": hc}))
+                                         "headcount": hc, "short": short,
+                                         "over_annual": str((l.effective_price_annual * short)
+                                                            .quantize(Decimal("0.01")))}))
         unused = max((rl.quantity_purchased or 0) - (rl.quantity_assigned or 0), 0)
         if unused and not rl.unused_seats_answer:
             f.append(IFinding("unused_seats_unanswered", "groups", licence_id=l.id,
@@ -964,9 +978,14 @@ def _findings(raw, lines, tools, scenarios, tables, seat_caps, contracts=(), quo
             f.append(IFinding("renewal_date_missing", "tools", "info", tool_id=t.id,
                               facts={"subject": "tool", "name": t.name}))
         # ENGINE_SPEC 6.0a: the seat count doesn't match the personas who hold it.
+        # D32: each person is priced per user, so the groups' cost is above the
+        # invoice by the missing seats; a warning with that amount.
         if t.stated_seats is not None and t.stated_seats < t.people_held:
-            f.append(IFinding("tool_seats_short", "tools", "info", tool_id=t.id, facts={
-                "name": t.name, "seats": t.stated_seats, "held": t.people_held}))
+            short = t.people_held - t.stated_seats
+            f.append(IFinding("tool_seats_short", "tools", tool_id=t.id, facts={
+                "name": t.name, "seats": t.stated_seats, "held": t.people_held,
+                "short": short,
+                "over_annual": str((t.cost_per_person * short).quantize(Decimal("0.01")))}))
         if (t.stated_seats is not None and t.stated_seats > t.people_held
                 and rt.extra_seats_answer is None
                 and any(r.retired and r.tool_id == t.id and r.persona_id in in_scope_planned
@@ -1226,6 +1245,7 @@ def to_engine(i: Interpreted) -> Engagement:
             tooling_pct=it.tooling_pct, renewal_date=rt.renewal_date,
             delivered_outcome_ids=it.delivered_outcome_ids,
             persona_ids=frozenset(rt.persona_ids),
+            extra_seats_go=rt.extra_seats_answer == "ExtraSeats",
         ))
 
     return Engagement(

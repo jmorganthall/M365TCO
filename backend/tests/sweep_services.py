@@ -161,12 +161,13 @@ def check_optimizer(client, case) -> list[str]:
         if tool is None:
             continue
 
-        # 1. You cannot save more on a tool than the tool costs.
-        cost = D(str(tool["effective_annual_cost"]))
-        if offset > cost:
+        # 1. Never credit more than the engine's offset: the persona's share,
+        #    headcount × the tool's price per user (ENGINE_SPEC 6.3a, D32).
+        share = (D(persona["headcount"]) * D(str(tool["per_unit_annual_cost"]))).quantize(D("0.01"))
+        if offset > share + D("0.01"):
             bad.append(
-                f"opt-offset-cap: {b['sku_reference']} credits {offset} against a tool "
-                f"costing {cost}"
+                f"opt-offset-cap: {b['sku_reference']} credits {offset}, more than the "
+                f"persona's share {share}"
             )
 
         # 2. A tool tagged to OTHER personas is not this persona's to retire.

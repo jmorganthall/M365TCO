@@ -103,6 +103,7 @@ def sections_view(i, result: dict) -> dict:
     sec = {k: {"key": k, "cost_after": zero, "cost_today": zero, "retired": zero,
                "managed_share_retired": zero, "services": []} for k in SECTION_ORDER}
     named: dict[str, set] = {k: set() for k in SECTION_ORDER}
+    tool_section: dict[str, str] = {}   # where each retired tool's credit went
     for s in result.get("scenarios") or []:
         if not s.get("in_scope") or s["scenario_id"] not in isc:
             continue
@@ -122,13 +123,23 @@ def sections_view(i, result: dict) -> dict:
             credit = Decimal(str(o["credited_offset_annual"]))
             if t is None or covers_tool(t.delivered_outcome_ids, sc.microsoft_outcome_ids):
                 sec["Microsoft"]["retired"] += credit
+                tool_section.setdefault(o["third_party_product_id"], "Microsoft")
                 continue
             missing = set(t.delivered_outcome_ids) - set(sc.microsoft_outcome_ids)
             kind = next((sv.kind for sv in rs.services if sv.outcome_ids & missing), "Other")
             kind = kind if kind in sec else "Other"
             sec[kind]["retired"] += credit
+            tool_section.setdefault(o["third_party_product_id"], kind)
             if t.managed_share_of:
                 sec[kind]["managed_share_retired"] += credit
+    # The extra seats retired with a tool (ENGINE_SPEC 6.0a, D32) go to the section
+    # that retired the tool, so the sections still add up to the net change.
+    for x in (result.get("rollup") or {}).get("extra_seats_retired") or []:
+        kind = tool_section.get(x["third_party_product_id"], "Microsoft")
+        annual = Decimal(str(x["annual"]))
+        sec[kind]["retired"] += annual
+        if (t := tools.get(x["third_party_product_id"])) is not None and t.managed_share_of:
+            sec[kind]["managed_share_retired"] += annual
     out = []
     for k in SECTION_ORDER:
         x = sec[k]

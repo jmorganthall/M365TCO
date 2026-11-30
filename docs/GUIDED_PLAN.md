@@ -143,7 +143,7 @@ Each phase is one pull request to `main`, with its tests.
 | 11 | Add-on and standalone lines replaced like for like, with the keep-or-go answer (G24) | planned |
 | 12 | Dropped capabilities asked, restoring add-ons priced; the trade-offs view and exports follow (G25) | planned |
 | 13 | A price per user, never a spread: this contract change (G26, D32) | in review |
-| 14 | The interpreter and engine priced per user; the extra-seats line in the result, the bridge and the headline (G26) | planned |
+| 14 | The interpreter and engine priced per user; the extra-seats line in the result, the bridge and the headline (G26). Microsoft lines' extra seats stay carried forward until phase 10 adds their `seats_answer` | done |
 | 15 | The customer PDF rebuilt per user per month (below) | planned |
 
 **Phase 15, the customer PDF.** It reports answers and asks nothing. It opens on the

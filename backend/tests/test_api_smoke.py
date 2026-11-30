@@ -62,13 +62,16 @@ def test_full_workshop_flow_okta_500_vs_450(client):
     # partial -> renewal NOT eliminated
     assert result["rollup"]["eliminated_renewal_cycles"] == []
 
-    # 7. the 50 seats beyond the persona are extra seats nobody needs -> the whole
-    #    cost spreads over the persona and the move retires it (ENGINE_SPEC 6.0a)
+    # 7. the 50 seats beyond the persona are extra seats nobody needs -> they go
+    #    with the tool as their own line; the persona's price per user doesn't move
+    #    (ENGINE_SPEC 6.0a, D32)
     client.patch(f"/api/engagements/{eid}/third-party/{okta['id']}",
                  json={"extra_seats_answer": "ExtraSeats"})
     result2 = client.get(f"/api/engagements/{eid}/result").json()
     assert result2["dispositions"][0]["disposition"] == "FullyEliminated"
-    assert result2["scenarios"][0]["current_third_party_offset_annual"] == 50000.0
+    assert result2["scenarios"][0]["current_third_party_offset_annual"] == 45000.0
+    assert result2["rollup"]["extra_seats_retired_annual"] == 5000.0
+    assert result2["rollup"]["net_tco_delta_annual"] == -50000.0
 
     # 8. readout + xlsx render
     assert client.get(f"/api/engagements/{eid}/readout.html").status_code == 200

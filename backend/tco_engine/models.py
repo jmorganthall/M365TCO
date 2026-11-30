@@ -60,8 +60,9 @@ class CurrentLicenseLine:
     """An existing Microsoft license holding (already normalized).
 
     Model on assigned, not purchased — shelfware is a savings source. A line may
-    apply to several personas (`persona_ids`); its total cost is distributed
-    across the combined headcount of those personas (see engine §6.2).
+    apply to several personas (`persona_ids`); each carries the line's price per
+    user × its headcount (engine §6.0, D32): a per-user line's price per seat, a
+    tenant-wide line's cost ÷ the people it applies to.
     """
 
     quantity_assigned: int
@@ -118,6 +119,10 @@ class ThirdPartyProduct:
     # scoped to these (Section 6.3a). Empty = untagged / org-wide (applies to
     # everyone), preserving the pre-tag headcount spread.
     persona_ids: frozenset[str] = field(default_factory=frozenset)
+    # GUIDED_PLAN G4 / ENGINE_SPEC 6.0a: the customer said the seats beyond the
+    # people holding the tool are just extra, so they go with the tool once every
+    # persona holding it moves off it. Never changes the price per user (D32).
+    extra_seats_go: bool = False
 
     @property
     def effective_annual_cost(self) -> Decimal:
@@ -126,7 +131,8 @@ class ThirdPartyProduct:
 
     @property
     def per_unit_annual_cost(self) -> Decimal:
-        """Section 6.3 linear-by-user unit cost on the effective basis."""
+        """Section 6.3 linear-by-user unit cost on the effective basis: the tool's
+        price per user (D32), cost ÷ its seats (`covered_count`)."""
         return cost_per_person(self.effective_annual_cost, self.covered_count)
 
 

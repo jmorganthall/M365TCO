@@ -104,7 +104,7 @@ def test_tool_cost_covers_and_shares():
     t = i.tool("t")
     assert t.annual_cost == D("12000") and t.tooling_source == "engagement"
     assert t.effective_annual_cost == D("3600.00")               # 12,000 × 0.30
-    assert t.people_covered == 150 and t.covered_source == "override"
+    assert t.people_covered == 150 and t.covered_source == "seats"
     assert t.cost_per_person == D("24")
     # The 50 people beyond persona A are nobody's share. The managed 70% is a line of
     # its own (G14), so today's cost is the full price.

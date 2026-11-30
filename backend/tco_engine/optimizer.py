@@ -103,12 +103,9 @@ def analyze_bundles(
             if p.delivered_outcome_ids and p.delivered_outcome_ids.issubset(
                 c.covered_outcome_ids
             ):
-                # Same cap as the engine (6.3a): a move can only retire seats the
-                # product actually covers, so credit is capped at its covered
-                # population — never headcount × per-unit unbounded, which would
-                # credit more than the tool costs.
-                units = min(headcount, p.covered_count)
-                offset += Decimal(units) * p.per_unit_annual_cost
+                # Same credit as the engine (6.3a, D32): the persona's share,
+                # headcount × the product's price per user, with no seat cap.
+                offset += Decimal(headcount) * p.per_unit_annual_cost
                 displaced.append(p.id)
 
         offset = _money(offset)
