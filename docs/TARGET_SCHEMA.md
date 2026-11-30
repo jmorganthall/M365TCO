@@ -64,7 +64,8 @@
 | D28 | **A recommended plan keeps what the persona has today, the cheapest way.** *(Revised.)* A plan must deliver what the persona's Microsoft licences deliver today and what it declares it needs. An outcome a third-party tool delivers is kept either by that tool (it stays and keeps costing) or by Microsoft (the plan, with add-ons, covers everything the tool does, so the tool retires). An add-on is added to retire a tool only when that lowers the persona's total cost. The cheapest result wins, and the recommender says which tools each option keeps and which add-on retires which tool. The split's other side (D27) is chosen the same way. | §7 |
 | D29 | **A carve-out family decides each tool together.** A persona and its carve-outs are the same people (D11), so for each third-party tool they hold, either every member's plan retires it or none does. The family takes whichever costs the whole family less, summed over every member; on a tie, the tool retires (Microsoft). Each member then gets its cheapest plan within that decision, and that is its recommendation. A member's own cheapest plan is still shown beside it when it costs less and decides differently. Personas outside a family are unchanged (D28). Plans already chosen are never changed; a member whose chosen plan decides a tool differently from the rest of its family is flagged. | §7 |
 | D30 | **Workshop value is read from delivered workshops, never named.** A person marks a workshop delivered on Summary & PDF, the last step; that records who and when and freezes the results as a snapshot. The Workshop value page rolls every delivered workshop up into totals and headlines — by workshop, never by persona — and never shows a customer's name or id. Each figure is shown two ways, as completed (the frozen snapshot) and if completed today (a read-only recompute), led by the stronger. It stores nothing. | §4.1, §7.2, §8 |
-| D31 | **Microsoft licensing is replaced like for like; spend no persona holds is carried forward.** A move retires a persona's share of a current Microsoft licence line only when what the line delivers goes on after the move, the same test a third-party tool passes (§6.3 definition 9). (a) **One-off licences:** a line, or seats on a line, that no persona holds (a line marked one-off, seats beyond the people the line applies to, or an Org-wide or untagged per-user line with fewer seats than the people) is asked about on the current licensing step and, until answered, read as a one-off: carried forward at the same cost before and after, so it never changes any delta. The readout shows it in the expected total Microsoft spend, never in a saving. (b) **Add-on and standalone lines** (Copilot, Teams Phone, Power BI and the like) retire for a persona only when its future plan covers every outcome they deliver; otherwise they are kept and carried forward unless the customer answers that they go. (c) **The persona's base plan** always gives way to its future base, but each outcome it delivers that the future plan does not is asked: *not needed* lets the saving stand; *keep*, or no answer, prices the cheapest eligible add-on that restores it as a remaining cost of the future plan, derived and never written to the scenario's add-ons. With no add-on that restores it, the scenario is incomplete (§5.2) until answered. A recommended plan (D28) already keeps everything, so (b) and (c) never change it. | §4.4, §5.6, §5.7, §6.3, §7 |
+| D31 | **Microsoft licensing is replaced like for like; spend no persona holds is carried forward.** A move retires a persona's share of a current Microsoft licence line only when what the line delivers goes on after the move, the same test a third-party tool passes (§6.3 definition 9). (a) **One-off licences:** a line, or seats on a line, that no persona holds (a line marked one-off, or seats beyond the people the line applies to; *an Org-wide or untagged line with fewer seats than the people is priced per user, D32*) is asked about on the current licensing step and, until answered, read as a one-off: carried forward at the same cost before and after, so it never changes any delta. The readout shows it in the expected total Microsoft spend, never in a saving. (b) **Add-on and standalone lines** (Copilot, Teams Phone, Power BI and the like) retire for a persona only when its future plan covers every outcome they deliver; otherwise they are kept and carried forward unless the customer answers that they go. (c) **The persona's base plan** always gives way to its future base, but each outcome it delivers that the future plan does not is asked: *not needed* lets the saving stand; *keep*, or no answer, prices the cheapest eligible add-on that restores it as a remaining cost of the future plan, derived and never written to the scenario's add-ons. With no add-on that restores it, the scenario is incomplete (§5.2) until answered. A recommended plan (D28) already keeps everything, so (b) and (c) never change it. | §4.4, §5.6, §5.7, §6.3, §7 |
+| D32 | **A price per user, never a headcount spread.** Every tool and every Microsoft licence line has one price per user, read straight from what was entered: a licence's price per seat (a tenant-wide line: its cost ÷ the people it applies to); a tool's effective cost ÷ its seats, or ÷ the people in the personas it applies to when no seat count is given. A persona costs that price × its headcount, today and in the future state; Org-wide ("All groups") is every persona, priced the same way. Seats beyond the people are a separate extra-seats line at the same price per user, in no persona: answered as going (tool `ExtraSeats`, licence `HeldByPersonas`) they are a saving of their own once every persona that holds them moves off; otherwise, or unanswered, they are kept (a licence's are the D31 one-off part). Fewer seats than the people is priced per user too, with no line of its own, and Review names the difference. No answer ever changes a price per user. Replaces the headcount spread of §6.3 definition 7 and GUIDED_PLAN G2, G4 and G5, and D31(a)'s reading of an Org-wide or untagged line with fewer seats than the people as one-off. Questions about seats live in the GUI; the readout only reports their answers. | §4.4, §6.3, §6.4, §17 |
 
 ---
 
@@ -368,18 +369,15 @@ its headcount exceeds the seats left (§3.1), the GUI offers a split, derived on
   `OneOff` *(D31)*: a one-off licence that is not part of any persona (for example
   shared mailboxes, service accounts or a single specialist seat). It applies to no
   persona, delivers nothing to any persona and is carried forward (§6.3 definition 7).
-- `seats_answer` ∈ {`HeldByPersonas`, `OneOff`}, nullable *(D31)*: the customer's
-  answer when a per-user line's assigned seats don't match the people it applies to
-  in a way that leaves seats no persona holds: more seats than the people, or an
-  Org-wide or untagged line with fewer seats than the people. `HeldByPersonas` = the
-  people the line applies to hold all of it, so its whole cost is spread over them
-  (the extra seats go with them when they move); `OneOff` = the seats no persona holds
-  are one-off licences (the extra seats, or the whole of an Org-wide or untagged line
-  with fewer seats than the people). `NULL` = not answered, read as `OneOff`, and a
-  finding. Asked on the current licensing step beside the seat count, the mirror of
-  the tool's G4 answer; tagging the line to the personas who hold it also answers it.
-  A line tagged to personas with fewer seats than their people is spread over them
-  and not asked (as G5 does for a tool).
+- `seats_answer` ∈ {`HeldByPersonas`, `OneOff`}, nullable *(D31, D32)*: the customer's
+  answer when a per-user line has more assigned seats than the people it applies to.
+  `HeldByPersonas` = the extra seats belong with these people: they go when every
+  persona the line applies to retires it (the extra-seats line, a saving of its own,
+  D32); `OneOff` = the extra seats are one-off licences, carried forward. Either way
+  each persona is priced at the line's price per seat × its headcount. `NULL` = not
+  answered, read as `OneOff`, and a finding. Asked on the current licensing step
+  beside the seat count, the mirror of the tool's G4 answer. Fewer seats than the
+  people (tagged or Org-wide) is not asked: it is priced per user and flagged (D32).
 - `segment`, `term_duration`, `billing_plan`: nullable = inherit from the engagement.
 - `price_override_annual` (nullable, CHECK ≥ 0): the negotiated or typed price per
   seat per year. `NULL` = follow the live list price (D9).
@@ -655,22 +653,23 @@ tool that applies to the persona: `retired`, `quick_win`, `forced` (bools).
    - `Lost`: delivered today, not after. Highlighted when `needed`.
    - `Gap`: needed, delivered neither today nor after.
    - `Pending`: the persona's scenario is incomplete.
-7. **Cost** — a licence line's or tool's cost is split across the personas it applies
-   to, by effective headcount (`i_license_shares`, `i_tool_shares`). For a tool, the
-   cost per person is its effective annual cost ÷ the people it covers; a persona's
-   share is that × its headcount. When no covers override is set, the people covered
-   are exactly the tagged personas, so the shares add up to the whole cost. When an
-   override says the tool covers more people than its personas, the remainder is
-   spend no persona's move can retire, and it stays in current and proposed spend.
+7. **Cost** *(D32)* — a licence line's or tool's cost lands on the personas it applies
+   to as **price per user × headcount** (`i_license_shares`, `i_tool_shares`). A
+   licence's price per user is its price per seat (a tenant-wide line: its cost ÷ the
+   people it applies to); a tool's is its effective annual cost ÷ its seats, or ÷ the
+   people in its personas when no seat count is given (then the shares add up to the
+   whole cost). Seats beyond the people are the extra-seats line, in no persona's
+   share: kept at today's cost unless answered as going, then retired once every
+   persona holding them moves off. Fewer seats than the people is priced the same
+   way; the shares then exceed the cost by the missing seats, and Review names it.
    A tool is kept or retired per persona, never partly: a tool still needed for any
    outcome keeps that persona's full share. An out-of-scope licence line *(walkthrough)*
    is in no cost, today or after. *(D31)* A licence line's one-off part is carried
    forward: the same amount in today's and the future Microsoft spend, in no persona's
-   share and no delta. It is the whole line when `applies_to = OneOff`, or when the
-   line is per-user, Org-wide or `Unspecified`, has fewer assigned seats than the
-   people and `seats_answer` isn't `HeldByPersonas`; otherwise it is the seats beyond
-   the people the line applies to, unless `seats_answer = HeldByPersonas`. The cost per seat is
-   the line's effective price; the personas share the rest by headcount as above.
+   share and no delta. It is the whole line when `applies_to = OneOff`; otherwise it
+   is the seats beyond the people the line applies to, unless `seats_answer =
+   HeldByPersonas`. The cost per seat is the line's effective price; each persona's
+   share is that price × its headcount, as above.
 8. **Outcome changes unknown** *(walkthrough)* — a persona with an unread licence
    line (D23) is `outcomes_unknown`. Its capability changes (every `i_proposed` row)
    are left out of every readout, and `license_unread` says why. Its cost counts,
@@ -703,7 +702,7 @@ and quick-win rules; the difference is one definition used everywhere.
 | `license_unread` *(walkthrough)* | a licence line is not linked to a plan, not mapped to outcomes and not out of scope (D23), so its personas' outcome changes are left out |
 | `license_out_of_scope` *(walkthrough)* | a licence line is set aside as out of scope (a note; the PDF's method page lists it) |
 | `library_update_pending` *(walkthrough)* | the Library updates review has items not yet applied or declined (a note) |
-| `seats_mismatch` | a per-user line's seats ≠ the headcount it applies to (suggest carve-out) |
+| `seats_mismatch` | a per-user line's seats ≠ the headcount it applies to (suggest carve-out). With fewer seats than the people it states the amount the per-user pricing adds above the line's cost (D32) |
 | `seat_cap_exceeded` *(D27)* | a persona's scenario is on a capped plan but its headcount exceeds the future-state seats left; links to its split offer |
 | `applies_to_assumed` | a line or tool is `Unspecified`, read as Org-wide |
 | `applies_to_empty` | a `Personas` line or tool has no active tags left (e.g. its only persona was archived) |
@@ -719,7 +718,6 @@ and quick-win rules; the difference is one definition used everywhere.
 | `residual_unanswered` *(walkthrough)* | a tool is partly replaced and its keep-or-retire decision is not made, so it is assumed kept |
 | `headcount_vs_employees` *(walkthrough)* | the personas' total headcount differs from the engagement's `employee_count` |
 | `licence_extra_seats_unanswered` *(D31)* | a per-user line has more seats than the people it applies to and no `seats_answer`, so the extra seats are carried forward as one-off |
-| `licence_holders_unknown` *(D31)* | a per-user Org-wide or untagged line has fewer seats than the people and no `seats_answer`, so the whole line is carried forward as one-off until someone says who holds it |
 | `licence_kept_unanswered` *(D31)* | a persona's future plan doesn't cover an add-on or standalone line it holds and `scenario_licence_answers` has no row, so the line is kept |
 | `capability_kept_unanswered` *(D31)* | a persona's future plan drops an outcome its base plan delivers and `scenario_capability_answers` has no row, so the restoring add-on is priced |
 | `capability_unrestorable` *(D31)* | an outcome is to be kept (answered or not) and no eligible priced add-on restores it, so the scenario is incomplete |
@@ -1188,8 +1186,10 @@ the phase named there.
   asked first in the guided flow (G8). Read by the groups step's count-down and by the
   `headcount_mismatch` finding. `NULL` = not asked.
 - `third_party_products.extra_seats_answer` ∈ {`ExtraSeats`, `PeopleWhoStay`},
-  nullable (G4). Read by the interpreter's people-covered rule (ENGINE_SPEC §6.0a).
-  `NULL` = not answered, read as `PeopleWhoStay`.
+  nullable (G4). Read by the interpreter's extra-seats line (ENGINE_SPEC §6.0a):
+  `ExtraSeats` retires the extra seats once every persona holding the tool moves off
+  it; it never changes the price per user (D32). `NULL` = not answered, read as
+  `PeopleWhoStay`.
 - `outcomes.area` and `default_outcomes.area` (text, nullable) (G9). Copied with the
   library on engagement creation. Read by the guided outcome walk.
 - **`tool_contracts`** (G12): `id`, `engagement_id`, `name`, `vendor`, `total_cost`
@@ -1225,9 +1225,10 @@ the phase named there.
 - `i_persona_baseline` (G3): per persona, `microsoft_annual`, `tools_annual`,
   `total_annual`, `per_user_monthly`. Needs no scenario.
 - On each interpreted tool: `people_held` (Σ headcount of the personas it applies to),
-  `stated_seats`, `standing_seats` (seats outside the personas that stay), and the
-  people-covered source.
-- Findings: `extra_seats_unanswered` (G4), `tool_seats_short` (G5),
+  `stated_seats`, `price_per_user` (D32), `extra_seats` and `extra_annual` (the
+  extra-seats line), `standing_seats` (extra seats that stay), and the seats source.
+- Findings: `extra_seats_unanswered` (G4), `tool_seats_short` (G5; a warning under
+  D32, stating the people beyond the seats and the amount),
   `headcount_mismatch` (G8).
 - `i_service_quote` (G13a): per quoted service, `annual_cost`, `users_covered`,
   `people` (in the in-scope futures that include it), `persona_ids`,

@@ -67,28 +67,30 @@ applies_to      = persona_ids, or EVERY persona when untagged (assumed = true, D
                   or NO persona when applies_to = OneOff (D31)
 annual_cost     = quantity_assigned × effective_price
 people          = Σ headcount(applies_to)
+price_per_user  = effective_price                            per-user line   (D32)
+                | annual_cost / people                       tenant-wide line (0 when people is 0)
+extra_seats     = max(quantity_assigned − people, 0)          per-user line; else 0
 one_off_seats   = quantity_assigned        if applies_to = OneOff                     (D31, 6.2b)
-                | quantity_assigned        if per-user, Org-wide or untagged,
-                                              quantity_assigned < people
-                                              and seats_answer ≠ HeldByPersonas       (holders unknown)
-                | quantity_assigned − people  if per-user and quantity_assigned > people
-                                              and seats_answer ≠ HeldByPersonas       (NULL = OneOff)
-                | 0                        otherwise (tenant-wide lines are never one-off)
+                | extra_seats              if seats_answer ≠ HeldByPersonas           (NULL = OneOff)
+                | 0                        otherwise
 one_off_annual  = one_off_seats × effective_price            # carried forward, in no share
-share(line, p)  = (annual_cost − one_off_annual) × headcount(p) / people
-                  (even split when people is 0; out-of-scope lines have no shares;
-                  a line that is wholly one-off has no shares)
+share(line, p)  = price_per_user × headcount(p) for p in applies_to                  (D32)
+                  (out-of-scope and one-off lines have no shares. Fewer seats than the
+                  people is priced the same way: the shares then add up to more than
+                  the line costs, by (people − quantity_assigned) × effective_price, and
+                  Review says so (seats_mismatch). Extra seats answered HeldByPersonas
+                  are in no share: they are the extra-seats line of 6.0a.)
 
 # Tool
 annual_cost     = raw_cost × 12 if cost_period = Monthly, else raw_cost
 tooling_pct     = the tool's own value, else the engagement default          (source)
-effective_cost  = 6.5 below;  cost_per_person = 6.3 below on people_covered
-people_covered  = covered_count_override if set (source "override"),
-                  else Σ headcount of its tagged personas (source "personas")
+effective_cost  = 6.5 below
+people_held     = Σ headcount(applies_to)
+seats           = covered_count_override if set (source "seats"),
+                  else people_held (source "personas")
+price_per_user  = effective_cost / seats          (6.3, money.cost_per_person; D32)
 applies_to      = persona_ids, or every persona when untagged (assumed)
-share(tool, p)  = cost_per_person × headcount(p) for p in applies_to
-                  (a covers override above the personas' headcount leaves a
-                  remainder that is nobody's share)
+share(tool, p)  = price_per_user × headcount(p) for p in applies_to
 
 # Scenario
 covered         = coverage(resolved base plan, else the typed name) ∪ coverage(each add-on)
@@ -156,34 +158,52 @@ price; its `ThirdPartyProduct.annual_cost` / `covered_count` / `tooling_pct` are
 interpreted values above (no longer the values stored on the tool row);
 `target_unit_price_annual` is the scenario's `net`. The 6.5 and 6.3 formulas are one
 function each (`tco_engine/money.py`), used by both the interpreter and the engine.
-The 6.2 headcount split and the "applies to" rule are likewise one function each
-(`tco_engine/rules.py`: `headcount_shares`, `applies_to`), used by the interpreter,
+The "applies to" rule is likewise one function (`tco_engine/rules.py`: `applies_to`;
+`headcount_shares` remains for the tenant-wide line and the service quote, the only
+costs priced by spreading — D32), used by the interpreter,
 the engine's per-scenario math and the headline timing.
 
-## People covered by a tool — the one splitting rule (6.0a)
+## Price per user — the one costing rule (6.0a)
 
-Agreed in `GUIDED_PLAN.md` (G2, G4–G6). It replaces the tool's `people_covered`
-line in 6.0. A tool's cost lands on the personas that hold it, by headcount, the
-same way a licence line's does, unless the customer says its extra seats belong to
-people who stay on it.
+Agreed in `GUIDED_PLAN.md` G26 and `TARGET_SCHEMA.md` D32, which replace the
+headcount split of G2, G4 and G5. Every tool and every Microsoft licence line has
+**one price per user**, read straight from what was entered, and a persona costs
+that price × its headcount, today and in the future state. Nothing is spread, so
+a seat count that doesn't match the people never moves a persona's number.
 
 ```
-people_held     = Σ headcount(p) for p in applies_to        (every persona when untagged)
-stated_seats    = covered_count_override                     (NULL = not given)
-people_covered  = people_held     if stated_seats is NULL                 (source "personas")
-                | people_held     if stated_seats < people_held           (source "personas"; finding tool_seats_short)
-                | people_held     if stated_seats > people_held
-                                     and extra_seats_answer = ExtraSeats  (source "extra_seats")
-                | stated_seats    otherwise                               (source "override")
-standing_seats  = people_covered − people_held                (≥ 0: seats outside the personas that stay)
-cost_per_person = effective_cost / people_covered
-share(tool, p)  = cost_per_person × headcount(p)
+seats           = covered_count_override, else people_held      (G6: no count = its personas)
+price_per_user  = effective_cost / seats                        (6.5, 6.3)
+share(tool, p)  = price_per_user × headcount(p)  for p in applies_to (every persona when untagged)
+
+extra_seats     = max(seats − people_held, 0)
+extra_annual    = extra_seats × price_per_user                  # in no persona's share
+extra_retired   = extra_seats_answer = ExtraSeats
+                  and every persona in applies_to has an in-scope scenario that retires the tool
+                                                                # NULL = PeopleWhoStay: kept
+short_seats     = max(people_held − seats, 0)                   # no line of its own
 ```
 
-So Σ shares + standing_seats × cost_per_person = effective_cost: the cost is never
-lost. The engine's `covered_count` is `people_covered`; nothing else in 6.3–6.4
-changes. `extra_seats_unanswered` is raised when stated_seats > people_held, the
-answer is NULL and at least one in-scope scenario retires the tool for a persona.
+- **Seats beyond the people** are the *extra-seats line*: priced at the same price
+  per user, outside every persona. Answered `ExtraSeats`, they are retired with the
+  tool once every persona that holds it moves off it (a saving of its own, the
+  `extra_seats` item of 6.8 and 6.11); otherwise, or unanswered, they stay at
+  today's cost. The answer never changes the price per user.
+- **Fewer seats than the people** has no line of its own: each persona is priced at
+  the price per user, so the shares add up to `short_seats × price_per_user` more
+  than the tool costs, today and in what a move retires. Review says so with that
+  amount (`tool_seats_short`); the fix is the seat count or who holds it, in the GUI.
+- A Microsoft licence line reads the same way (Interpretation, 6.0): its price per
+  user is its price per seat, its extra seats are the D31 one-off part unless
+  answered `HeldByPersonas` (then they are its extra-seats line, retired once every
+  persona the line applies to retires it), and fewer seats than the people is priced
+  per user and flagged (`seats_mismatch`).
+
+`Σ shares + extra_annual = effective_cost + short_seats × price_per_user`: the cost is
+never lost, and any difference from the invoice is a seat-count mismatch Review
+names. The engine's `covered_count` is `seats`. `extra_seats_unanswered` is raised
+when extra_seats > 0, the answer is NULL and at least one in-scope scenario retires
+the tool for a persona.
 
 **The persona baseline (G3).** For every persona, with or without a scenario:
 
@@ -334,9 +354,11 @@ credited as reduced by an unrelated persona's move.
 displacing = in-scope scenarios s where displaces_for(s, product)   # persona-scoped (6.3a)
 displaced_users = Σ headcount(persona(s)) for s in displacing
 residual_count  = max(covered_count - displaced_users, 0)
+if extra_retired (6.0a): residual_count = 0     # the extra seats go with the tool
 
 # Like for like (GUIDED_PLAN G7): no operator override. Seats beyond the personas
-# are answered once as the tool's extra_seats_answer, which sets covered_count (6.0a).
+# are answered once as the tool's extra_seats_answer (6.0a); the answer decides only
+# whether they go, never the price per user (D32).
 if displaced_users == 0:
     disposition = Unchanged;        residual_cost = residual_count * per_unit  # carrying cost — the customer keeps paying it
 elif residual_count == 0:
@@ -384,27 +406,17 @@ it.
 ## Per-persona scenario math (6.2 / 6.3)
 
 ```
-# A current license line applies to one or more personas (its `persona_ids`). Its
-# total annual cost (quantity_assigned * unit_price_paid_annual) is distributed
-# across the combined headcount of that pool, so this persona's share is its
-# headcount over the pool total. A single-persona line therefore counts in full,
-# and a shared line is never double-counted across personas. (If the pool has zero
-# total headcount, the line is split evenly by count so cost is not lost.)
-#
-# UNTAGGED lines (empty persona_ids) are ORG-WIDE (TARGET_SCHEMA D12): the pool is
-# EVERY persona, distributed by headcount — the same reading the quick-win
-# coverage (6.10), the seat cap (6.13), the recommender and Review use. A persona
-# with a scenario carries its share as current spend and retires it when its move
-# retires the line (6.2b; an untagged per-user line with fewer seats than the people
-# is one-off until someone says who holds it, D31); a persona without one keeps its
-# share (it isn't moving), so that share is in no scenario and in no delta. (The pool used to be only personas with a scenario,
-# which credited the movers with retiring seats held by people who stay.)
-current_microsoft = Σ over lines whose pool includes this persona
+# A current license line applies to one or more personas (its `persona_ids`), or to
+# every persona when untagged (ORG-WIDE, TARGET_SCHEMA D12 — the same reading the
+# quick-win coverage (6.10), the seat cap (6.13), the recommender and Review use).
+# This persona's share is the line's price per user × its headcount (6.0, D32): a
+# shared line is never double-counted, and seats that don't match the people never
+# move it. A persona with a scenario carries its share as current spend and retires
+# it when its move retires the line (6.2b); a persona without one keeps its share
+# (it isn't moving), so that share is in no scenario and in no delta.
+current_microsoft = Σ over lines that apply to this persona
                       AND retires(scenario, line) (6.2b, D31) of
-      line_total * (persona.headcount / Σ headcount of the line's pool)
-    where line_total = (line.quantity_assigned * effective price) − one_off_annual
-                       (Interpretation, 6.0)
-      and pool = line.persona_ids if set, else every persona
+      line.price_per_user * persona.headcount                     (Interpretation, 6.0)
 # A line the move keeps (6.2b) is carried forward: its share is on both sides and
 # cancels, so it is in neither current_microsoft nor target_spend, exactly like a
 # tool the persona keeps. One-off parts are in no persona's share at all.
@@ -413,22 +425,18 @@ current_microsoft = Σ over lines whose pool includes this persona
 # (unit_price_paid_annual). An override is a negotiated rate on the SAME SKU, so it
 # lowers current spend without changing coverage.
 
-# Linear-by-user offset, CAPPED at the covered population (6.3a): for each
-# product this scenario displaces, credit allocated_units * per_unit_annual_cost.
-# A move can only retire seats the product actually covers, so a product's
-# total credit never exceeds covered_count * per_unit (never more than the
-# tool costs). When Σ headcount over the in-scope displacing scenarios exceeds
-# covered_count, each scenario's units scale pro-rata by headcount
-# (units = headcount * covered_count / Σ headcount — fractional units are
-# expected); otherwise units = headcount. An out-of-scope scenario caps
-# individually at covered_count. Money is allocated cumulatively across the
-# displacing scenarios so per-product parts sum exactly (no rounding drift).
+# Linear-by-user offset (6.3a, D32): for each product this scenario displaces,
+# credit headcount * per_unit_annual_cost — the persona's share, exactly what its
+# baseline carries. There is no cap at the product's seats: a product with fewer
+# seats than the people who hold it credits each persona at its price per user
+# (the difference is Review's tool_seats_short). The extra-seats line (6.0a) is in
+# no scenario's offset.
 #
 # Each credit also splits into redundant_today_annual — the quick-win portion,
 # min(displaced_today from 6.10, total allocated units) allocated pro-rata —
 # and move_unlocked_annual (the remainder), so readouts can label "free
 # today" vs "unlocked by the move" without double-counting (see 6.8a).
-offset = Σ (allocated_units * product.per_unit_annual_cost)
+offset = Σ (persona.headcount * product.per_unit_annual_cost)
            over products where displaces(scenario, product)
 
 current_spend_annual = current_microsoft + offset
@@ -474,19 +482,20 @@ is a legitimate positive (cost-increase) delta.
 > displacement test and linear-by-user offset are unchanged and applied to the
 > composed covered set — **including the engine's limits on that offset**: credit
 > goes only to tools this persona HOLDS (`persona_ids`, §6.3a) and only for the
-> seats the tool covers (`min(headcount, covered_count) × per_unit`). A
+> people it prices (`headcount × per_unit`, the persona's share, D32). A
 > recommendation is a promise about what the engine will compute once the operator
 > applies it, so any credit the engine would not repeat is a number that evaporates
-> on contact. (Both limits were missing until the service sweep caught them:
-> unbounded `headcount × per_unit` credit made a bundle read as saving $181,120
-> where applying it yielded $91,120.) The **required** set (what a candidate must cover or show a
+> on contact. (The service sweep once caught the optimizer crediting more than the
+> engine then did — $181,120 advertised, $91,120 applied — when the engine capped the
+> credit at the tool's seats and the optimizer didn't. Under D32 neither caps it, so
+> they agree.) The **required** set (what a candidate must cover or show a
 > gap) is the union of the outcomes the persona's current Microsoft licenses deliver
 > and the persona's declared required capabilities (`PersonaRequirement`, the
 > Personas tab) — so a needed capability with no current license still forces a gap.
 > A third-party tool's outcomes are kept the cheapest way (TARGET_SCHEMA D28): by the
 > tool, which stays and keeps costing, or by Microsoft when the candidate covers
 > everything the tool delivers. After the gap-closing add-ons, each base takes the
-> set of further priced add-ons whose tool credit (the same capped credit as above)
+> set of further priced add-ons whose tool credit (the same credit as above)
 > most exceeds `headcount × their price`, or none when nothing pays; each add-on
 > reports what it closes or retires, and each candidate the tools it keeps. Only
 > **priced** add-ons are composed, and only onto a priced base: an unpriced one would
@@ -532,7 +541,11 @@ is a legitimate positive (cost-increase) delta.
 ## Rollup (6.8) with integrity rules (6.9)
 
 ```
-net_tco_delta_annual = Σ delta_annual over IN-SCOPE scenarios
+extra_seats_retired_annual = Σ extra_annual over tools with extra_retired (6.0a)
+                           + Σ extra_seats × effective_price over licence lines whose
+                             extra seats are answered HeldByPersonas and which every
+                             persona they apply to retires          (D32)
+net_tco_delta_annual = Σ delta_annual over IN-SCOPE scenarios − extra_seats_retired_annual
 fully_eliminated_tools = products with disposition == FullyEliminated
 
 # Rule 1 — renewal-elimination gating: a renewal cycle is eliminated ONLY when
@@ -566,6 +579,7 @@ expected_microsoft_after_annual = expected_microsoft_today_annual
 net_tco_delta_annual = target_microsoft_annual
                      - existing_microsoft_annual
                      - existing_third_party_annual
+                     - extra_seats_retired_annual    # its own bridge row, in no persona (D32)
 
 # Per-product freed-up savings: the in-scope offsets aggregated by product, so a
 # readout can name each displaced tool and the dollars it frees ("we retired
@@ -574,7 +588,7 @@ net_tco_delta_annual = target_microsoft_annual
 # is displaced/eliminated — the freed dollars are 0 until a covered population
 # is entered.
 freed_third_party = [ {product,
-                       credited_annual        = Σ its in-scope offsets (capped, 6.3a),
+                       credited_annual        = Σ its in-scope offsets (6.3a),
                        redundant_today_annual = the quick-win portion (6.3a),
                        move_unlocked_annual   = credited − redundant_today} ]
 
@@ -656,10 +670,10 @@ for product with delivered_outcome_ids ≠ ∅ and covering_lines non-empty:
         for P in sorted(applies(L, product)):
             take   = min(seats, unmet(P));  unmet(P) −= take;  seats −= take
 
-    displaced_today = min(product.covered_count,
-                          Σ (P.headcount − unmet(P)) over P in population(product))
+    displaced_today = Σ (P.headcount − unmet(P)) over P in population(product)
+                      # no cap at the tool's seats: each person is priced per user (D32)
     credited_annual = displaced_today * product.per_unit_annual_cost   # effective basis
-    residual_today  = covered_count - displaced_today
+    residual_today  = max(covered_count - displaced_today, 0)
 quick_win_savings_annual = Σ credited_annual over quick-win products (credited > 0)
 ```
 
@@ -668,8 +682,7 @@ Each quick win also reports the allocation behind `displaced_today` as
 above — a tenant-wide line granting a persona's remaining unmet headcount, a
 per-user pool granting its `take`. It is explanatory only (it feeds no money) and
 answers "which personas already have this, through which licence". Its seats sum
-to `Σ (P.headcount − unmet(P))`, i.e. to `displaced_today` unless the
-`covered_count` cap applies.
+to `Σ (P.headcount − unmet(P))`, i.e. to `displaced_today`.
 
 Ordering the pools most-specific-first means a persona's own dedicated line
 fills it before an org-wide pool is drawn on, leaving the pool for personas that
@@ -752,6 +765,11 @@ for r in in-scope scenarios:
                 one-off part, changes nothing and waits for nothing
         item(−ms_change, max(start(L.renewal_date or microsoft_renewal_date) for L in lines))
 
+# 2b. Extra seats retired (6.0a, D32) — in the consolidation sub-line, in no
+#     scenario: each tool's or licence line's extra-seats amount, from its renewal.
+for x in extra seats retired:
+    item(x.annual, start(x.renewal_date))     # a licence line: or microsoft_renewal_date
+
 # 3. Over-licensing — unused seats the customer confirmed are not needed.
 for L in current lines with unused = quantity_purchased − quantity_assigned > 0:
     list L (unused, unused × unit_price_paid_annual, its answer)   # shown either way
@@ -798,7 +816,7 @@ amount starting at month 0 the two are equal.
 
 **Run-rate identity.** With no unused-seat answers, the run rate is today's untimed
 total opportunity: `run_rate_annual = quick_win_savings_annual −
-move_incremental_delta_annual`. With every date at the workshop, or no dates at all
+move_incremental_delta_annual + extra_seats_retired_annual`. With every date at the workshop, or no dates at all
 (month-to-month), every item starts at month 0 and
 `headline_amount = run_rate_annual × horizon_years`. Duplicate spend is exactly
 the quick wins, consolidation exactly the moves' own value (6.8a), so timing never
@@ -820,16 +838,25 @@ retired by a move, delivering nothing, and not over-licensing.
 Toggling a scenario in/out of scope recomputes **all** dispositions from scratch.
 A product can flip FullyEliminated → PartiallyReduced when a persona is removed.
 
-## Worked example (Okta 500-vs-450)
+## Worked example (Okta: price per user, D32)
 
-Okta covers 500 at effective per-unit cost $100/yr (`$50,000 / 500`). 450
-Knowledge Workers displace it.
+Okta costs $50,000 a year. 450 Knowledge Workers hold it and their move displaces it.
 
-- `displaced_users = 450`, `residual_count = 50`, disposition `PartiallyReduced`,
-  `residual_cost = 50 * 100 = $5,000`.
-- Persona offset credited = `450 * 100 = $45,000`.
-- Renewal **not** eliminated (partial). This case is covered by the unit tests in
-  `backend/tests/test_engine.py`.
+**500 seats.** Price per user = `$50,000 / 500 = $100`. The persona's share, today
+and in its offset, is `450 × $100 = $45,000` ($8.33 per user per month). The other
+50 seats are the extra-seats line, `50 × $100 = $5,000`:
+
+- unanswered, or `PeopleWhoStay`: they stay. `residual_count = 50`, disposition
+  `PartiallyReduced`, `residual_cost = $5,000`; the renewal is **not** eliminated.
+- `ExtraSeats`: they go with the tool. Disposition `FullyEliminated`, and
+  `extra_seats_retired_annual = $5,000` is its own bridge row and headline item. The
+  persona's offset is still $45,000: the answer never changes the price per user.
+
+**400 seats.** Price per user = `$50,000 / 400 = $125`. The persona's share is
+`450 × $125 = $56,250`, today and in its offset, which is $6,250 more than the
+invoice; Review's `tool_seats_short` names the 50 people and the $6,250.
+
+These cases are covered by the unit tests in `backend/tests/test_engine.py`.
 
 ## Invariants — how the math is verified (not by examples)
 
@@ -851,19 +878,21 @@ properties below on every result. ~1.27M engagements:
 
 | Invariant | Claim |
 | --- | --- |
-| `bridge` | `net = target_MS − existing_MS − existing_3P` (§6.8) |
+| `bridge` | `net = target_MS − existing_MS − existing_3P − extra_seats_retired` (§6.8) |
 | `headline-decomposition` | `net = move value − free-today` (§6.8a) |
-| `delta-sum` | the in-scope scenario deltas sum to the net |
+| `delta-sum` | the in-scope scenario deltas, less the extra seats retired, sum to the net |
+| `price-per-user` *(D32)* | every persona's share of a tool or licence line is its price per user × headcount; no answer changes a price per user |
+| `extra-seats-separate` *(D32)* | the extra seats are in no persona's share or delta, and are retired only when every persona holding the tool or line retires it |
 | `quick-win-total` | the credited quick wins sum to the headline |
-| `qw-seat-bounds` / `qw-residual` | `0 ≤ displaced ≤ covered`; residual is the remainder |
+| `qw-seat-bounds` / `qw-residual` | `0 ≤ displaced ≤` the people who use the tool; residual is `max(covered − displaced, 0)` |
 | `qw-population` | never more redundant seats than people who use the tool |
 | `qw-entitlement` | never more redundant seats than the covering licences entitle |
-| `qw-credit-cap` / `freed-cap` | credit never exceeds what the tool costs |
+| `qw-credit-cap` / `freed-cap` | credit never exceeds the price per user × the people who hold the tool (D32: it exceeds the tool's cost only by the seats Review names as short) |
 | `freed-split` | free-today + move-unlocked = credited, both ≥ 0 |
 | `freed-free-today` | the "free today" portion never exceeds the quick win |
-| `offset-units` / `offset-dollars` | allocated units/dollars stay within the covered population and cost |
+| `offset-units` / `offset-dollars` | a persona's offset is exactly its share: headcount × price per user (D32) |
 | `disposition-displaced` | displaced users = the displacing personas' headcount |
-| `current-ms-conservation` | attributed Microsoft spend never exceeds actual licence spend |
+| `current-ms-conservation` | attributed Microsoft spend is the price per user × the people on each line; it exceeds actual licence spend only by lines with fewer seats than people (D32) |
 | `one-off-neutral` *(D31)* | marking a line, or its extra seats, one-off changes no delta and no headline, only the expected total Microsoft spend |
 | `ms-total-bridge` *(D31)* | expected Microsoft after − expected Microsoft today = target_MS − existing_MS |
 | `ms-retire-like-for-like` *(D31)* | no non-base line is retired for a persona whose plan doesn't cover it, unless its answer is Drop |
@@ -891,7 +920,7 @@ through the HTTP API so a violation is one a user can hit:
 | Invariant | Claim |
 | --- | --- |
 | `opt-engine-agreement` | applying a recommendation yields the delta it advertised |
-| `opt-offset-cap` / `opt-offset-phantom` | never credit more than a tool costs, nor credit nothing displaced |
+| `opt-offset-cap` / `opt-offset-phantom` | never credit more than the engine's offset (headcount × price per user, D32), nor credit nothing displaced |
 | `opt-persona-attribution` | only tools this persona holds |
 | `opt-recommend-eligible` / `opt-recommend-best` | the recommendation is eligible, and the best eligible |
 | `carve-population-conserved` | carving moves seats, it never mints or loses them |

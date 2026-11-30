@@ -270,8 +270,8 @@ linked to the first by `parent_persona_id`:
   carve-out reads its parent's, live** (`Persona.required_outcome_ids`), so a change
   on the parent reaches the child and the child can't set its own (422). Deleting
   the parent gives each carve-out the parent's needs as its own. Only the future target differs. A line's
-  cost therefore splits across parent + child by headcount (§6.2), so today's bill is
-  unchanged and the carved seats never read as a population holding nothing. The
+  cost therefore lands on parent + child at its price per user × each one's headcount
+  (§6.2, TARGET_SCHEMA D32), so today's bill is unchanged and the carved seats never read as a population holding nothing. The
   parent's price *override* is deliberately not copied: it was a negotiated rate for
   a target this persona is not on.
 - **Nothing is special-cased downstream.** The carve-out is an ordinary Persona with
@@ -662,9 +662,9 @@ linked to the first by `parent_persona_id`:
   the engagement has no coverage for copies the library's coverage for that plan
   (and any library outcome it needs, with that outcome's library coverage on every
   plan) — a person's click, reported back.
-- **Engine role:** the Microsoft side of a persona's current spend. A line's
-  total cost is distributed across its tagged personas by headcount (ENGINE_SPEC
-  6.2), so a shared line is never double-counted.
+- **Engine role:** the Microsoft side of a persona's current spend. Each persona a
+  line applies to carries its price per user × its headcount (ENGINE_SPEC 6.0, 6.2;
+  TARGET_SCHEMA D32), so a shared line is never double-counted.
 
 ### 4.5a CurrentLicensePersona — license↔persona tags
 - **Identity:** `uuid` plus a unique `(current_license_id, persona_id)`.

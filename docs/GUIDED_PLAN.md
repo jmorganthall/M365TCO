@@ -10,8 +10,8 @@ change is recorded below. The data contract changes are in
 
 A persona is **a number of people**. A third-party tool is **a cost that covers a
 number of people and delivers some outcomes**, and it is always given to personas.
-From that, every persona has one all-in **cost per user per month today**: its share
-of its Microsoft licences plus its share of every tool it holds. That is the baseline.
+From that, every persona has one all-in **cost per user per month today**: the price
+per user of each of its Microsoft licences plus that of every tool it holds (G26). That is the baseline.
 The future state is modelled per persona against it, like outcome for like outcome:
 if a persona's future Microsoft plan delivers every outcome a tool delivers, that
 persona's share of the tool goes away; if it doesn't, the share stays. Nothing about
@@ -27,10 +27,10 @@ one-off that is carried forward.
 | # | Decision |
 | --- | --- |
 | G1 | **Persona-first.** Every licence and every tool is answered in terms of the personas defined first. "Everyone" is stored as Org-wide (`applies_to = OrgWide`, shown as "All groups"), so a group added later is included. |
-| G2 | **One splitting rule.** A tool's cost lands on the personas that hold it, by headcount, exactly as a licence line's does. The only exception is the answer in G4. Its seat count no longer silently leaves part of the cost on nobody. |
+| G2 | **One costing rule** *(revised by G26)*. A tool's cost lands on the personas that hold it, exactly as a licence line's does: price per user × headcount. Its seat count no longer silently leaves part of the cost on nobody. |
 | G3 | **A baseline per persona.** The interpreter returns, for every persona and with no future state needed: Microsoft annual, tools annual, total annual and cost per user per month. Screens and the PDF read it; none computes it. |
-| G4 | **The seat-mismatch question** is the only future-facing question about a tool (G24 and G25 ask about Microsoft licences). It is asked once per tool, only when the tool covers more seats than its personas hold **and** at least one persona's future plan replaces it. Answers: *extra seats* (spread the cost over the personas; the whole cost can go) or *people who stay* (cost per seat on the full count; those seats' cost stays). Unanswered is read as *people who stay*, so a saving is never overstated, and is listed in Review. The answer describes today, so it is stored on the tool. |
-| G5 | **Fewer seats than people** (a tool covering 1,000 tagged to a group of 1,200) is not asked. The cost is spread over the group, and Review notes that the figure follows the cost-per-user method but the tool's seat count does not match the group. |
+| G4 | **The seat-mismatch question** is the only future-facing question about a tool (G24 and G25 ask about Microsoft licences). It is asked once per tool, only when the tool covers more seats than its personas hold **and** at least one persona's future plan replaces it. Answers: *extra seats* (the extra seats go with the tool once every group holding it moves off: a saving of its own) or *people who stay* (those seats' cost stays). Either way the price per user is the cost ÷ the seats (G26). Unanswered is read as *people who stay*, so a saving is never overstated, and is listed in Review. The answer describes today, so it is stored on the tool. |
+| G5 | **Fewer seats than people** (a tool covering 1,000 tagged to a group of 1,200) is not asked. *(Revised by G26.)* Each person is priced at the tool's price per user, so the group's cost is more than the invoice by the 200 missing seats; Review warns with that amount, and the fix (the seat count, or who has it) is made in the GUI. |
 | G6 | **A tool with no seat count** covers its personas (all personas when Org-wide). The seat count is a confirmation the AE gives, never written back by code. |
 | G7 | **No keep-or-retire decision.** Displacement is like for like. The per-tool forced retirement and intended residual (`product_dispositions`) are retired; G4 replaces the one real question they asked. A tool that does something the customer doesn't use is corrected by unticking that outcome on the tool. |
 | G8 | **Headcount from the groups.** The walkthrough asks first whether everyone gets the same licensing: yes asks how many people and creates one group; no collects the groups and shows their sum. `engagements.supported_headcount` stays as an optional cross-check on the detail view's Customer card; when set, a mismatch is a Review finding, never fixed by code. |
@@ -48,9 +48,10 @@ one-off that is carried forward.
 | G20 | **A licence covers the whole group.** In the guided flow every Microsoft licence line is for all of the group's people (seats = headcount); people who get something extra are a separate group. The detail view still takes a typed seat count (bought but unassigned seats, or an Org-wide line), and Review flags any mismatch. |
 | G21 | **The guided flow only collects data.** It ends with "Check the data": Review's checks for groups, licences and tools that the customer answers, each with a button to the screen that fixes it (the tool's own pricing screen for a tool), then "Continue to recommendations". Checks about reading the data (what a licence includes, what's set aside) are for the SA team on the detail view's Review; the guided step only counts them. The recommendation, "What's new", the seats question, practice services and the summary live in the detail view (Future state, Summary & PDF). |
 | G22 | **One seat plan for the Business cap.** The 300 Business seats are shared across every group where each seat saves the most (cost per seat on the best capped plan vs the best uncapped plan, tools included), not offered group by group. One card on Future state shows each group's seats on each plan and the saving; one Apply sets the plans and splits at most one group. Every cost is per person, so handing seats out in order of saving per seat is the cheapest split. |
-| G23 | **One-off Microsoft licences** (TARGET_SCHEMA D31). On the current licensing step a licence can be marked *one-off: not part of any persona* (shared mailboxes, service accounts, a single specialist seat). A line with more seats than its personas asks the G4 question in Microsoft's words: do these people hold all of it (the extra seats go with them) or are the extra seats one-off licences? An Org-wide or untagged per-user line with fewer seats than the people asks the same question of the whole line, or which groups hold it. Unanswered is read as one-off. A one-off costs the same before and after, so it never changes a delta; the result shows it in an *expected total Microsoft spend* line, today and after. |
+| G23 | **One-off Microsoft licences** (TARGET_SCHEMA D31). On the current licensing step a licence can be marked *one-off: not part of any persona* (shared mailboxes, service accounts, a single specialist seat). A line with more seats than its personas asks the G4 question in Microsoft's words: do these people hold all of it (the extra seats go with them) or are the extra seats one-off licences? Unanswered is read as one-off. *(Revised by G26: an Org-wide or untagged line with fewer seats than the people is no longer asked or set aside; it is priced per user and Review flags the seats.)* A one-off costs the same before and after, so it never changes a delta; the result shows it in an *expected total Microsoft spend* line, today and after. |
 | G24 | **Microsoft add-ons are replaced like for like** (D31). An add-on or standalone licence a persona holds (Copilot, Teams Phone, Power BI and the like) goes with the move only when the future plan covers everything it delivers. Otherwise it is kept and carried forward, unless the customer answers that it goes. Fewer people on it is a carve-out. |
 | G25 | **A dropped capability is asked** (D31). When a persona's future base plan delivers less than its current one, each outcome it loses is asked: *not needed* (the saving stands, shown as a trade-off) or *keep*. Keep, or no answer, prices the cheapest eligible add-on that restores it as a remaining cost of the plan; nothing is added to the plan itself. A recommended plan never drops anything, so it is never asked. |
+| G26 | **A price per user, never a spread** (TARGET_SCHEMA D32, ENGINE_SPEC 6.0a). Every tool and Microsoft licence has one price per user, read from what was entered: a licence's price per seat, a tool's cost ÷ its seats (÷ its groups' people when no seat count is given). Each group costs that price × its people, today and in the future state; "All groups" is every group, priced the same way. A seat count that doesn't match the people never moves a group's number: extra seats are a separate line (kept, or retired by the G4/G23 answer once every group holding them moves off), and fewer seats than people is priced per user and flagged in Review. The seat questions are asked in the GUI; the PDF only reports the answers. |
 | G19 | **Later** (a carve-out's needs already follow its parent; it is shown indented under it with └): a carve-out linked to its parent that inherits everything except what it adds ("this sub-group gets Visio too"), so shared licensing is entered once; a phased recommendation driven by tool renewal dates; customer self-service; a session file the customer downloads and uploads; custom outcomes in the walk. |
 
 ## 3. Changes to the agreed walkthrough
@@ -141,3 +142,17 @@ Each phase is one pull request to `main`, with its tests.
 | 10 | One-off licences and the extra-seats question for Microsoft lines; expected total Microsoft spend (G23) | planned |
 | 11 | Add-on and standalone lines replaced like for like, with the keep-or-go answer (G24) | planned |
 | 12 | Dropped capabilities asked, restoring add-ons priced; the trade-offs view and exports follow (G25) | planned |
+| 13 | A price per user, never a spread: this contract change (G26, D32) | in review |
+| 14 | The interpreter and engine priced per user; the extra-seats line in the result, the bridge and the headline (G26) | planned |
+| 15 | The customer PDF rebuilt per user per month (below) | planned |
+
+**Phase 15, the customer PDF.** It reports answers and asks nothing. It opens on the
+headline and one table of every group: people, today, future and change per user per
+month, and the change per year. Then one page per group, read top to bottom: *today's
+spend* (each Microsoft licence and each tool, per user per month), *our
+recommendation* (the plan), *future spend* (the plan plus the tools that stay, per user
+per month), and *the change*, with any new capabilities. Seats outside the groups
+follow as their own short section, stating each answer. The "already covered by your
+licences" split leaves the headline: it only times when a saving can start. Long
+detail tables (each timed item, each tool's disposition) move to the spreadsheet
+export.
