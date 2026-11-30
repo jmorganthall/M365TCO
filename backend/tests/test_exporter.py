@@ -123,12 +123,16 @@ def test_readout_breaks_bridge_down_per_persona(client):
     assert "investment over 36 months at full run rate, gaining" in html
     # Okta renews at the workshop, so the ramp lands the full run rate every year.
     assert "Within the first 36 months, $150,000 is added" in html
-    # The consolidation source lists each persona's move with its own amount, per
-    # year. Finance notation: added expense in parentheses; savings plain green.
-    assert ("<td class='num'>($40,000)</td><td><b>Sales</b> <span class='muted'>(100)</span>"
-            " → <b>Microsoft 365 E5</b></td>") in html
-    assert ("<td class='num'>($10,000)</td><td><b>Engineering</b> <span class='muted'>(50)</span>"
-            " → <b>Microsoft 365 E3</b></td>") in html
+    # Each persona's move, with its own change per year, is on the per-person page
+    # (the opportunity's sources no longer repeat it in different terms). Finance
+    # notation: added expense in parentheses; savings plain green.
+    per_person = html.split("<h1>What Each Person Costs</h1>")[1].split("</section>")[0]
+    sales_row = per_person.split("<b>Sales</b>", 1)[1].split("</tr>", 1)[0]
+    eng_row = per_person.split("<b>Engineering</b>", 1)[1].split("</tr>", 1)[0]
+    assert "→ Microsoft 365 E5" in sales_row and sales_row.endswith("<td class='num'>($40,000)</td>")
+    assert "→ Microsoft 365 E3" in eng_row and eng_row.endswith("<td class='num'>($10,000)</td>")
+    assert "Move to the recommended plans" in html
+    assert "<table class='moves'>" not in html
     # The bridge is a matrix: a column head per persona (→ its target) + Total.
     assert "Sales<div class='muted'>Microsoft 365 E5</div>" in html
     assert "Engineering<div class='muted'>Microsoft 365 E3</div>" in html
@@ -251,9 +255,9 @@ def test_engagement_currency_and_market_are_validated(client):
 
 
 def test_readout_shows_what_each_person_costs_today(client):
-    """The guided "what each person costs you today" table is in the customer
-    document, with the interpreter's figures (GUIDED_PLAN G3) — one per group with
-    people, and the Everyone row from the summary."""
+    """The customer document leads with the per-person comparison (GUIDED_PLAN G3):
+    one row per group with people, today's cost per person per month split into
+    Microsoft + tools, as the interpreter computes it, and an Everyone row."""
     eid = client.post("/api/engagements", json={"customer_name": "Today Co"}).json()["id"]
     a = client.post(f"/api/engagements/{eid}/personas", json={"name": "Office staff", "headcount": 100}).json()
     b = client.post(f"/api/engagements/{eid}/personas", json={"name": "Frontline", "headcount": 40}).json()
@@ -267,12 +271,64 @@ def test_readout_shows_what_each_person_costs_today(client):
     html = client.get(f"/api/engagements/{eid}/readout.html").text
     interp = client.get(f"/api/engagements/{eid}/interpreted").json()
 
-    assert "What Each Person Costs Today" in html
-    section = html.split("What Each Person Costs Today", 1)[1].split("</section>", 1)[0]
+    assert "What Each Person Costs" in html
+    # It is the first page after the cover.
+    assert html.index("What Each Person Costs") < html.index("The Opportunity")
+    section = html.split("<h1>What Each Person Costs</h1>", 1)[1].split("</section>", 1)[0]
     by_pid = {r["persona_id"]: r for r in interp["baselines"]}
     for p in (a, b):
-        row = section.split(f"<td>{p['name']}</td>", 1)[1].split("</tr>", 1)[0]
-        assert f"${float(by_pid[p['id']]['per_user_monthly']):,.2f}" in row
+        row = section.split(f"<b>{p['name']}</b>", 1)[1].split("</tr>", 1)[0]
+        base = by_pid[p["id"]]
+        assert f"<b>${float(base['per_user_monthly']):,.2f}</b>" in row
+        assert f"${float(base['microsoft_per_user_monthly']):,.2f} Microsoft" in row
+        assert "no change modelled" in row          # no plan: after is today
     assert "Nobody yet" not in section      # a group with no people has no cost to show
     assert "<td>Everyone</td><td class='num'>140</td>" in section
     assert f"${float(interp['summary']['baseline_per_user_monthly']):,.2f}" in section
+    # Counts all match the groups: nothing to flag.
+    assert "Numbers That Don't Quite Square" not in html
+
+
+def test_readout_flags_counts_that_dont_square_without_reconciling(client):
+    """Seats vs users that don't line up are listed, each with how it is counted;
+    no group's cost per person changes because of the list."""
+    eng = client.post("/api/engagements", json={"customer_name": "Square Co"}).json()
+    eid = eng["id"]
+    client.patch(f"/api/engagements/{eid}", json={"supported_headcount": 160})
+    a = client.post(f"/api/engagements/{eid}/personas", json={"name": "Office", "headcount": 100}).json()
+    b = client.post(f"/api/engagements/{eid}/personas", json={"name": "Field", "headcount": 50}).json()
+    client.post(f"/api/engagements/{eid}/current-licenses", json={
+        "sku_reference": "Microsoft 365 E3", "quantity_purchased": 110, "quantity_assigned": 105,
+        "unit_price_paid_annual": 432, "price_override": True, "overridden_price_annual": 432,
+        "persona_ids": [a["id"]]})
+    identity = _outcome(client, eid, "identity-sso")
+    for name, seats, pids in (("Okta", 200, [a["id"], b["id"]]), ("AV", 120, [a["id"], b["id"]])):
+        t = client.post(f"/api/engagements/{eid}/third-party", json={
+            "name": name, "raw_cost": 12000, "covered_count_override": seats, "persona_ids": pids}).json()
+        client.post(f"/api/engagements/{eid}/coverage", json={
+            "outcome_id": identity["id"], "product_kind": "ThirdParty",
+            "third_party_product_id": t["id"], "coverage": "Full", "ratified": True})
+    client.post(f"/api/engagements/{eid}/scenarios", json={
+        "persona_id": a["id"], "target_sku_reference": "Microsoft 365 E5",
+        "target_unit_price_annual": 684, "in_scope": True})
+
+    result = client.get(f"/api/engagements/{eid}/result").json()
+    kinds = {m["kind"]: m for m in result["views"]["count_mismatches"]}
+    assert kinds["groups_vs_supported"]["count"] == 160 and kinds["groups_vs_supported"]["people"] == 150
+    lic = kinds["licence_seats"]
+    assert (lic["count"], lic["bought"], lic["people"], lic["answer"]) == (105, 110, 100, None)
+    assert kinds["tool_more_seats"]["subject"] == "Okta" and kinds["tool_more_seats"]["people"] == 150
+    assert kinds["tool_fewer_seats"]["subject"] == "AV"
+
+    html = client.get(f"/api/engagements/{eid}/readout.html").text
+    box = html.split("Numbers That Don't Quite Square", 1)[1].split("</div>", 1)[0]
+    assert "160 users IT supports; 150 people in the groups" in box
+    assert "105 assigned, 110 bought; 100 people in Office" in box
+    assert "The 5 unassigned seats ($2,160 a year) are left out until you confirm" in box
+    assert "Not yet confirmed, so the other 50 are read as people who stay on it" in box
+    assert "Its cost is shared by all 150 people." in box
+    # Flagged, not spread: each group's cost per person is the interpreter's baseline.
+    interp = client.get(f"/api/engagements/{eid}/interpreted").json()
+    per = {r["persona_id"]: r for r in result["views"]["personas"]}
+    for base in interp["baselines"]:
+        assert per[base["persona_id"]]["today_per_user_monthly"] == float(base["per_user_monthly"])

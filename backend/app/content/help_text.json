@@ -235,7 +235,7 @@
     },
     {
       "title": "Personas",
-      "body": "Everyone in a persona is treated as holding the same licences and tools. A licence or tool shared by several personas has its cost split between them by headcount."
+      "body": "A persona is a number of people who hold the same licences and tools. Its cost per person per month is its share of each licence plus its share of each tool: a tool's cost divided by the people it covers. We compare that with what the same person holds after the move, like outcome for like outcome. Seat or user counts that don't match the personas are listed under Numbers That Don't Quite Square, not spread across the personas."
     },
     {
       "title": "Duplicate spend today",

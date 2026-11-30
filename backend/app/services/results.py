@@ -16,6 +16,8 @@ nothing derived can go stale.
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
+
 from sqlalchemy.orm import Session
 
 from tco_engine.engine import EngineResult
@@ -72,7 +74,8 @@ def current_result(db: Session, engagement_id: str) -> dict:
     result["views"] = views(result)
     interp = raw.interpreted(db, engagement_id)
     result["views"]["personas"] = persona_view(interp, result)
-    result["views"]["persona_totals"] = persona_totals(result["views"]["personas"])
+    result["views"]["persona_totals"] = persona_totals(result["views"]["personas"], result)
+    result["views"]["count_mismatches"] = [asdict(m) for m in count_mismatches(interp, result)]
     result["views"]["sections"] = sections_view(interp, result)
     result["views"]["mdr"] = mdr_view(interp, result)
     return result
@@ -218,24 +221,41 @@ def persona_view(i, result: dict) -> list[dict]:
     """Each persona today and after its move, per user per month (GUIDED_PLAN G3).
     Today is the interpreter's baseline. After = today + the scenario's delta: a
     kept tool sits on both sides and cancels (ENGINE_SPEC 6.0a), so the engine's
-    delta is exactly the change in the persona's all-in cost. No plan = no change."""
+    delta is exactly the change in the persona's all-in cost. No plan = no change.
+
+    Each side is also split the way the customer document explains it: today is
+    Microsoft + tools (the baseline's own split); after is the plan (the scenario's
+    target spend, practice services included) + what is kept (after less the plan:
+    tools the plan doesn't replace, and anything else carried forward). With the
+    tools it holds and how many of them the move retires (or that are already
+    covered today)."""
     from decimal import Decimal
 
     by_persona = {s["persona_id"]: s for s in result.get("scenarios") or [] if s.get("in_scope")}
+    retiring = {(r.persona_id, r.tool_id) for r in i.tool_retirements if r.retired or r.quick_win}
     years = int(i.raw.horizon_years or 3)
     out = []
     for b in i.baselines:
         s = by_persona.get(b.persona_id)
         delta = Decimal(str(s["delta_annual"])) if s else Decimal("0")
         after = b.total_annual + delta
+        plan = Decimal(str(s["target_spend_annual"])) if s else None
         hc = Decimal(b.headcount) if b.headcount > 0 else None
         per = (lambda v: float((v / hc / 12).quantize(Decimal("0.01"))) if hc else 0.0)
+        held = [t for t in i.tools_for(b.persona_id) if not t.managed_share_of]
         out.append({
             "persona_id": b.persona_id, "headcount": b.headcount,
             "has_plan": s is not None, "plan": (s or {}).get("target_label") or (s or {}).get("target_sku_reference"),
             "today_annual": float(b.total_annual), "after_annual": float(after), "delta_annual": float(delta),
             "today_per_user_monthly": float(b.per_user_monthly),
             "after_per_user_monthly": per(after), "delta_per_user_monthly": per(delta),
+            "today_microsoft_per_user_monthly": float(b.microsoft_per_user_monthly),
+            "today_tools_per_user_monthly": float(b.tools_per_user_monthly),
+            # No plan: nothing changes, so "after" is today's split as it stands.
+            "after_plan_per_user_monthly": per(plan) if plan is not None else float(b.microsoft_per_user_monthly),
+            "after_kept_per_user_monthly": per(after - plan) if plan is not None else float(b.tools_per_user_monthly),
+            "tools_held": len(held),
+            "tools_retired": sum(1 for t in held if (b.persona_id, t.id) in retiring) if s else 0,
             # Over the engagement's modelling horizon at the full yearly rate (the
             # headline times each saving from its renewal; this doesn't).
             "horizon_years": years, "delta_horizon": float(delta * years),
@@ -243,12 +263,110 @@ def persona_view(i, result: dict) -> list[dict]:
     return out
 
 
-def persona_totals(rows: list[dict]) -> dict:
-    """The per-group table's total row, added here so no screen adds it up."""
+def persona_totals(rows: list[dict], result: dict | None = None) -> dict:
+    """The per-group table's total row, added here so no screen adds it up: the
+    change, the people, both sides of the comparison (and per user per month across
+    everyone), and what the headline's run rate counts outside the groups (it can
+    differ from the groups' change by what no group holds, e.g. unused licences
+    confirmed as not needed)."""
     from decimal import Decimal
-    total = lambda k: float(sum((Decimal(str(r[k])) for r in rows), Decimal("0")))
-    return {"delta_annual": total("delta_annual"), "delta_horizon": total("delta_horizon"),
-            "horizon_years": rows[0]["horizon_years"] if rows else 3}
+    total = lambda k: sum((Decimal(str(r[k])) for r in rows), Decimal("0"))  # noqa: E731
+    people = sum(r["headcount"] for r in rows if r["headcount"] > 0)
+    per = (lambda v: float((v / people / 12).quantize(Decimal("0.01"))) if people else 0.0)  # noqa: E731
+    out = {"delta_annual": float(total("delta_annual")), "delta_horizon": float(total("delta_horizon")),
+           "horizon_years": rows[0]["horizon_years"] if rows else 3,
+           "headcount": people, "today_annual": float(total("today_annual")),
+           "after_annual": float(total("after_annual")),
+           "today_per_user_monthly": per(total("today_annual")),
+           "after_per_user_monthly": per(total("after_annual")),
+           "delta_per_user_monthly": per(total("delta_annual"))}
+    headline = ((result or {}).get("rollup") or {}).get("headline") or {}
+    if headline:
+        # The run rate is a saving (positive); the groups' change is new − old.
+        rr = Decimal(str(headline.get("run_rate_annual") or 0))
+        out["outside_groups_annual"] = float((rr + total("delta_annual")).quantize(Decimal("0.01")))
+    return out
+
+
+@dataclass(frozen=True)
+class CountMismatch:
+    """A count that doesn't line up with the groups' people (seats vs users): flagged
+    in the customer document, never reconciled. Every figure is per person in a
+    group, so the comparison holds whatever these counts say.
+
+    `kind`:
+      groups_vs_supported  the groups' people vs the users IT supports
+      groups_vs_employees  the groups' people vs the employee count
+      licence_seats        a licence's seats vs the people in its groups: `count`
+                           assigned (their cost is shared by those people), `bought`
+                           purchased; seats bought but not assigned carry the
+                           customer's UnusedSeatsAnswer in `answer` (None = not
+                           answered) and their cost in `outside_annual`
+      tool_fewer_seats     a tool's seats vs more people in its groups (its cost is
+                           shared by those people, GUIDED_PLAN G5)
+      tool_more_seats      a tool's seats vs fewer people in its groups (`answer`:
+                           the G4 answer, None = not answered = people who stay;
+                           `outside_annual` is the cost of seats outside the groups)
+      service_quote        a service quote's users vs the people who get it (spread
+                           over those people, G13a)
+    `count` is the other side's number (seats, users, employees); `people` is the
+    groups' headcount it is compared with."""
+
+    kind: str
+    subject: str
+    count: int
+    people: int
+    group_names: tuple[str, ...] = ()
+    answer: str | None = None
+    outside_annual: float = 0.0
+    bought: int | None = None
+
+
+def count_mismatches(i, result: dict) -> list[CountMismatch]:
+    """The counts that don't square with the groups, in walkthrough order, read from
+    the interpreter (its findings and its reading of each line). Pure."""
+    from decimal import Decimal
+
+    q2 = lambda v: float(Decimal(v).quantize(Decimal("0.01")))  # noqa: E731
+    names = {p.id: p.name for p in i.personas}
+    raw_lines = {l.id: l for l in i.raw.licence_lines}
+    out: list[CountMismatch] = []
+    for f in i.findings:
+        x = f.facts
+        if f.code == "headcount_mismatch":
+            out.append(CountMismatch("groups_vs_supported", "Headcount",
+                                     int(x["supported"]), int(x["total"])))
+        elif f.code == "headcount_vs_employees":
+            out.append(CountMismatch("groups_vs_employees", "Headcount",
+                                     int(x["employees"]), int(x["total"])))
+    # One row per licence: seats assigned vs its groups' people (the interpreter's
+    # seats_vs_headcount finding), and seats bought but not assigned.
+    off_people = {f.licence_id for f in i.findings if f.code == "seats_vs_headcount"}
+    for l in i.licence_lines:
+        if not l.in_scope or not (l.id in off_people or l.unused_seats):
+            continue
+        rl = raw_lines[l.id]
+        answer = rl.unused_seats_answer
+        out.append(CountMismatch(
+            "licence_seats", rl.sku_reference or "A licence", int(rl.quantity_assigned or 0),
+            sum(p.headcount for p in i.personas if p.id in l.applies_to),
+            tuple(names[p] for p in l.applies_to if p in names),
+            getattr(answer, "value", answer) if l.unused_seats else None,
+            q2(l.unused_annual), bought=int(rl.quantity_purchased or 0)))
+    for t in i.tools:
+        if t.managed_share_of or t.stated_seats is None or not t.people_held:
+            continue
+        groups = tuple(names[p] for p in t.applies_to if p in names)
+        if t.stated_seats < t.people_held:
+            out.append(CountMismatch("tool_fewer_seats", t.name, t.stated_seats, t.people_held, groups))
+        elif t.stated_seats > t.people_held:
+            out.append(CountMismatch("tool_more_seats", t.name, t.stated_seats, t.people_held, groups,
+                                     t.extra_seats_answer, q2(t.standing_annual)))
+    for f in i.findings:
+        if f.code == "service_quote_seats":
+            x = f.facts
+            out.append(CountMismatch("service_quote", x["name"], int(x["users_covered"]), int(x["people"])))
+    return out
 
 
 # The bridge's third-party groups: which products each draws on, and which of their

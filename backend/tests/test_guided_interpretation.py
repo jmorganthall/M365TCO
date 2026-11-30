@@ -153,4 +153,6 @@ def test_persona_view_has_yearly_and_horizon_change_and_a_total(client):
     views = client.get(f"/api/engagements/{eid}/result").json()["views"]
     kw = next(v for v in views["personas"] if v["persona_id"] == p["id"])
     assert kw["delta_annual"] == 18000 and kw["horizon_years"] == 5 and kw["delta_horizon"] == 90000
-    assert views["persona_totals"] == {"delta_annual": 18000, "delta_horizon": 90000, "horizon_years": 5}
+    totals = views["persona_totals"]
+    assert {k: totals[k] for k in ("delta_annual", "delta_horizon", "horizon_years")} == \
+        {"delta_annual": 18000, "delta_horizon": 90000, "horizon_years": 5}
