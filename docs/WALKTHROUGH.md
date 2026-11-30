@@ -359,6 +359,13 @@ With AI on, the AI sanity check adds its findings to the same list.
 
 ## 7. The PDF
 
+> *Superseded by [`GUIDED_PLAN.md`](GUIDED_PLAN.md) phase 15:* the PDF is now laid
+> out per user per month (the bottom line with every group, the tool inventory, what
+> each person costs today, one page per group, seats outside the groups); the
+> quick-wins page, the spend bridge and the item-by-item tool and timing tables are
+> gone from it (the spreadsheet export keeps the detail). The list below is the
+> earlier layout, kept for its history.
+
 The PDF is the leave-behind for the customer. It is the HTML readout printed: one
 design, one template (TARGET_SCHEMA D26), branded by the practice once (D25):
 

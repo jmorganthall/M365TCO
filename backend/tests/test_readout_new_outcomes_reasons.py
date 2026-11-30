@@ -83,7 +83,7 @@ def test_untagged_current_licensing_is_named_as_the_reason(client):
     assert "Microsoft 365 E5" in entry["empty_reason_text"]
 
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "licences with no persona assigned" in html
+    assert "licences with no group assigned" in html
 
     gaps = client.get(f"/api/engagements/{eid}/coverage-gaps").json()
     gap = next(g for g in gaps["personas"] if g["persona_id"] == pid)

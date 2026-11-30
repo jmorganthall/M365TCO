@@ -144,15 +144,21 @@ Each phase is one pull request to `main`, with its tests.
 | 12 | Dropped capabilities asked, restoring add-ons priced; the trade-offs view and exports follow (G25) | planned |
 | 13 | A price per user, never a spread: this contract change (G26, D32) | in review |
 | 14 | The interpreter and engine priced per user; the extra-seats line in the result, the bridge and the headline (G26). Microsoft lines' extra seats stay carried forward until phase 10 adds their `seats_answer` | done |
-| 15 | The customer PDF rebuilt per user per month (below) | planned |
+| 15 | The customer PDF rebuilt per user per month (below) | done |
 
 **Phase 15, the customer PDF.** It reports answers and asks nothing. It opens on the
 headline and one table of every group: people, today, future and change per user per
-month, and the change per year. Then one page per group, read top to bottom: *today's
-spend* (each Microsoft licence and each tool, per user per month), *our
-recommendation* (the plan), *future spend* (the plan plus the tools that stay, per user
-per month), and *the change*, with any new capabilities. Seats outside the groups
-follow as their own short section, stating each answer. The "already covered by your
+month, and the change per year, then how the groups' change adds up to the run rate
+(`views.run_rate_parts`) and the ramp. Next, a page listing every third-party tool:
+the users it covers, its price per user per month (a managed tool's managed part
+included) and the outcomes it covers. Then what each person costs today (G3). Then
+one page per group, read top to bottom: *today's spend* (each Microsoft licence and
+each tool, per user per month), *our recommendation* (the plan and the tools it
+replaces), *future spend* (the plan, any practice service, and the tools that stay,
+per user per month), and *the change*, with any new capabilities
+(`views.persona_ledgers`; a managed tool is one row, unless only its managed part
+stays). Seats outside the groups follow as their own short section, stating each
+answer (`views.seats_outside`). The "already covered by your
 licences" split leaves the headline: it only times when a saving can start. Long
 detail tables (each timed item, each tool's disposition) move to the spreadsheet
 export.

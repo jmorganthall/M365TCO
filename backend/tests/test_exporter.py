@@ -28,17 +28,19 @@ def test_readout_minimal_omits_internal_and_inapplicable_sections(client):
     assert "tool-seats" not in html
     assert "distinct-people count" not in html
     # Sections that don't apply are omitted (not shown as "None").
-    assert "Third-Party Tools" not in html   # no third-party tools
-    assert "Retired Completely" not in html          # nothing eliminated
+    assert "Your Third-Party Tools" not in html      # no third-party tools
+    assert "Seats Outside These Groups" not in html  # no seat mismatches
     assert "bought as a managed service" not in html  # no managed tools
-    assert "assumed fully retired" not in html
-    assert "Quick Wins" not in html
     assert ">None<" not in html
-    # The customer-facing core is present, and the persona/math pulled in: the
-    # headline, the persona's own page and the bridge.
-    assert "The Opportunity" in html
+    # Gone from the customer document (GUIDED_PLAN phase 15): the quick-wins page,
+    # the spend bridge and the item-by-item tables (now in the spreadsheet).
+    for gone in ("Quick Wins", "Spend Bridge", "Run-Rate Timing", "Retired Completely"):
+        assert gone not in html
+    # The customer-facing core: the bottom line with every group per user, and
+    # the group's own page.
+    assert "<h1>The Bottom Line</h1>" in html
+    assert "Every Group, per User per Month" in html
     assert "<h1>Knowledge Worker</h1>" in html
-    assert "Spend Bridge" in html
 
 
 def test_readout_conditionals_show_when_managed_and_eliminated(client):
@@ -64,25 +66,29 @@ def test_readout_conditionals_show_when_managed_and_eliminated(client):
 
     html = client.get(f"/api/engagements/{eid}/readout.html").text
     assert "Population check" not in html
-    assert "Third-Party Tools" in html
-    assert "<span class='tag retire'>Retire</span>" in html
-    assert "Retired Completely" in html and "Okta" in html
+    # The inventory: Okta, 100 users, $500 a user a year in full = $41.67 a month,
+    # the managed part included.
+    inventory = html.split("<h1>Your Third-Party Tools</h1>")[1].split("</section>")[0]
+    assert "<b>Okta</b>" in inventory and "<td class='num'>$41.67</td>" in inventory
+    assert "includes the managed service, $20.83" in inventory
     assert "bought as a managed service; 50% of its price" in html  # the tool's own split
+    # The group's page: Okta is replaced, partly — the managed part stays.
+    page = html.split("<h1>KW</h1>")[1].split("</section>")[0]
+    assert "partly replaced: the managed service stays" in page
+    assert "Okta: the managed service" in page
 
-    # The math from the web pulls into the readout: the net delta the /compute
-    # endpoint returns appears verbatim in the HTML.
+    # The math from the web pulls into the readout: the group's change per year is
+    # the /compute delta (+ costs more, − saves).
     result = client.post(f"/api/engagements/{eid}/compute").json()
-    delta = result["rollup"]["net_tco_delta_annual"]
-    # Savings plain, costs in brackets: the bridge's change is the delta, sign flipped.
-    usd = f"(${abs(delta):,.0f})" if delta > 0 else f"${abs(delta):,.0f}"
-    assert f"<td>Change from the new plans</td><td class='num '>{usd}</td>" in html
+    delta = result["scenarios"][0]["delta_annual"]
+    sign = "+" if delta > 0 else "−"
+    assert f"{sign}${abs(delta):,.0f}" in page
 
 
-def test_readout_breaks_bridge_down_per_persona(client):
-    """Two in-scope personas: the headline subtext tells the move story per persona
-    ("we save you $X by moving Sales to E5 and Engineering to E3"), and the spend
-    bridge gains one column per persona plus a Total — every line, including the
-    per-tool freed-up sub-rows, split by persona from the per-scenario numbers."""
+def test_readout_shows_every_group_per_user(client):
+    """Two in-scope groups: the bottom line shows each today, after and the change
+    per user per month (views.personas), and each group's page itemises today's
+    spend and its future spend per user (views.persona_ledgers, D32)."""
     eng = client.post("/api/engagements", json={"customer_name": "Split Co"}).json()
     eid = eng["id"]
     a = client.post(f"/api/engagements/{eid}/personas",
@@ -123,21 +129,18 @@ def test_readout_breaks_bridge_down_per_persona(client):
     assert "investment over 36 months at full run rate, gaining" in html
     # Okta renews at the workshop, so the ramp lands the full run rate every year.
     assert "Within the first 36 months, $150,000 is added" in html
-    # The consolidation source lists each persona's move with its own amount, per
-    # year. Finance notation: added expense in parentheses; savings plain green.
-    assert ("<td class='num'>($40,000)</td><td><b>Sales</b> <span class='muted'>(100)</span>"
-            " → <b>Microsoft 365 E5</b></td>") in html
-    assert ("<td class='num'>($10,000)</td><td><b>Engineering</b> <span class='muted'>(50)</span>"
-            " → <b>Microsoft 365 E3</b></td>") in html
-    # The bridge is a matrix: a column head per persona (→ its target) + Total.
-    assert "Sales<div class='muted'>Microsoft 365 E5</div>" in html
-    assert "Engineering<div class='muted'>Microsoft 365 E3</div>" in html
-    assert "<th class='num'>Total</th>" in html
-    # The freed-up tool sub-row splits per persona: Okta's per-unit cost is
-    # 30000/150 = $200, credited 100 and 50 seats → $20k + $10k = $30k total.
-    bridge = html.split("<h1>Spend Bridge</h1>")[1].split("</section>")[0]
-    assert "<tr class='sub'><td>Okta</td><td class='num'>$20,000</td><td class='num'>$10,000</td>" \
-           "<td class='num '>$30,000</td></tr>" in bridge
+    # Every group, per user per month: Sales today $16.67 (Okta, $200 a user a
+    # year), $50.00 on E5, +$33.33; Engineering $16.67 → $33.33, +$16.67.
+    table = html.split("Every Group, per User per Month")[1].split("</table>")[0]
+    assert ("<td class='num'>100</td><td class='num'>$16.67</td><td class='num'>$50.00</td>"
+            "<td class='num'><b><span>+$33.33</span></b></td>") in table
+    assert ("<td class='num'>50</td><td class='num'>$16.67</td><td class='num'>$33.33</td>"
+            "<td class='num'><b><span>+$16.67</span></b></td>") in table
+    # The Sales page: today Okta $16.67 a user; the plan $50.00; the change +$33.33.
+    sales = html.split("<h1>Sales</h1>")[1].split("</section>")[0]
+    assert "<tr><td>Okta</td><td class='num'>$16.67</td>" in sales
+    assert "<tr><td>Microsoft 365 E5</td><td class='num'>$50.00</td>" in sales
+    assert "+$33.33</span> <span class='per'>per user per month · costs more" in sales
     # New capabilities: the targets cover far more than Okta (identity-sso)
     # delivers today, so each persona's page lists its newly-lit capabilities.
     sales_page = html.split("<h1>Sales</h1>")[1].split("<section")[0]
@@ -189,6 +192,13 @@ def test_readout_renders_business_narrative_when_present(client, monkeypatch):
              "whats_new": "E5 consolidates identity.", "value": "Saves $45k/yr."}
         ],
     }
+    # The group's lines, as services/results.persona_ledgers gives them.
+    from app.services.results import views
+    result["views"] = {**views(result), "persona_ledgers": {"p1": {
+        "persona_id": "p1", "headcount": 10, "today": [], "after": [],
+        "today_per_user_monthly": 0, "after_per_user_monthly": 0, "delta_per_user_monthly": 0,
+        "today_annual": 0, "after_annual": 0, "delta_annual": 0, "delta_horizon": 0,
+        "horizon_years": 3}}}
     html = readout.build_html(eng, result, [], branding.resolved(None))
     assert "<div class='narrative'>" in html
     assert "Knowledge Worker" in html and "Saves $45k/yr." in html

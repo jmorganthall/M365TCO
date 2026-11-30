@@ -173,8 +173,10 @@ def test_readouts_show_how_the_headline_is_timed(client):
     assert "Path to Full Run Rate" in html
     assert "Year 1" in html and "Full run rate" in html
     assert "Unused Licences" in html and "not needed — counted as over-licensing" in html
-    # No Microsoft renewal date given: month-to-month, counted from today.
-    assert "<td>no date — from today</td>" in html
+    # No Microsoft renewal date given: month-to-month, counted from today — said
+    # once in the assumptions; the item-by-item timing is in the spreadsheet.
+    assert ("<b>No renewal date given</b>, so treated as month-to-month and counted from "
+            "today: E3.") in html
     wb = load_workbook(io.BytesIO(client.get(f"/api/engagements/{eid}/readout.xlsx").content))
     timing = list(wb["Headline timing"].iter_rows(values_only=True))
     assert timing[1][0] == "overlicensing" and timing[1][4] == "yes"
