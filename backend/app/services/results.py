@@ -73,6 +73,9 @@ def current_result(db: Session, engagement_id: str) -> dict:
     interp = raw.interpreted(db, engagement_id)
     result["views"]["personas"] = persona_view(interp, result)
     result["views"]["persona_totals"] = persona_totals(result["views"]["personas"])
+    result["views"]["persona_ledgers"] = persona_ledgers(interp, result)
+    result["views"]["seats_outside"] = seats_outside_view(interp, result)
+    result["views"]["run_rate_parts"] = run_rate_parts(result)
     result["views"]["sections"] = sections_view(interp, result)
     result["views"]["mdr"] = mdr_view(interp, result)
     return result
@@ -255,11 +258,154 @@ def persona_view(i, result: dict) -> list[dict]:
 
 
 def persona_totals(rows: list[dict]) -> dict:
-    """The per-group table's total row, added here so no screen adds it up."""
+    """The per-group table's total row, added here so no screen adds it up: the
+    totals per year, and everyone's cost per user per month today and after."""
     from decimal import Decimal
-    total = lambda k: float(sum((Decimal(str(r[k])) for r in rows), Decimal("0")))
-    return {"delta_annual": total("delta_annual"), "delta_horizon": total("delta_horizon"),
-            "horizon_years": rows[0]["horizon_years"] if rows else 3}
+    total = lambda k: sum((Decimal(str(r[k])) for r in rows), Decimal("0"))
+    people = sum(r["headcount"] for r in rows)
+    per = (lambda v: float((v / people / 12).quantize(Decimal("0.01"))) if people else 0.0)
+    return {"delta_annual": float(total("delta_annual")), "delta_horizon": float(total("delta_horizon")),
+            "horizon_years": rows[0]["horizon_years"] if rows else 3,
+            "headcount": people, "today_annual": float(total("today_annual")),
+            "after_annual": float(total("after_annual")),
+            "today_per_user_monthly": per(total("today_annual")),
+            "after_per_user_monthly": per(total("after_annual")),
+            "delta_per_user_monthly": per(total("delta_annual"))}
+
+
+def persona_ledgers(i, result: dict) -> dict:
+    """Each in-scope persona's cost, line by line, per user per month (GUIDED_PLAN
+    phase 15, D32): today (each Microsoft licence and each tool, with whether the
+    move retires it) and after (the plan, each practice service, each tool that
+    stays). Every amount is a share the interpreter or engine already priced; the
+    totals are the persona view's, so the page and the table always agree."""
+    from decimal import Decimal
+
+    from tco_engine.interpret import MANAGED_PREFIX
+
+    q2 = lambda v: float(Decimal(v).quantize(Decimal("0.01")))
+    raw_lines = {l.id: l for l in i.raw.licence_lines}
+    raw_sc = {s.id: s for s in i.raw.scenarios}
+    isc = {s.id: s for s in i.scenarios}
+    view = {v["persona_id"]: v for v in (result.get("views") or {}).get("personas") or []}
+    out = {}
+    for s in result.get("scenarios") or []:
+        pid = s["persona_id"]
+        if not s.get("in_scope") or not s.get("headcount") or pid not in view:
+            continue
+        hc = Decimal(s["headcount"])
+        pm = lambda annual: q2(annual / hc / 12)
+        retired = {o["third_party_product_id"] for o in s.get("offsets") or []
+                   if Decimal(str(o["credited_offset_annual"])) > 0}
+        today, after = [], []
+        for l in i.lines_for(pid):
+            share = i.licence_shares.get((l.id, pid))
+            if not share:
+                continue
+            today.append({"kind": "microsoft", "name": raw_lines[l.id].sku_reference or "Microsoft licence",
+                          "annual": q2(share), "per_user_monthly": pm(share), "goes": True})
+        # A managed tool and its managed part (G14) are one row today; after, the
+        # parts the move keeps are one row, named for what stays.
+        held = {t.id: t for t in i.tools_for(pid)}
+        for t in held.values():
+            if t.managed_share_of:
+                continue
+            m = held.get(MANAGED_PREFIX + t.id)
+            sw = i.tool_shares.get((t.id, pid)) or Decimal("0")
+            ms = (i.tool_shares.get((m.id, pid)) or Decimal("0")) if m else Decimal("0")
+            if not sw and not ms:
+                continue
+            sw_goes, ms_goes = t.id in retired, (m is not None and m.id in retired)
+            today.append({"kind": "tool", "tool_id": t.id, "name": t.name, "annual": q2(sw + ms),
+                          "per_user_monthly": pm(sw + ms), "managed_annual": q2(ms),
+                          "goes": sw_goes and (ms_goes or not ms),
+                          "partly": (sw_goes or ms_goes) and not (sw_goes and (ms_goes or not ms))})
+            stay = (Decimal("0") if sw_goes else sw) + (Decimal("0") if ms_goes or not ms else ms)
+            if stay:
+                name = (t.name if not sw_goes else f"{t.name}: the managed service")
+                after.append({"kind": "tool", "tool_id": t.id, "name": name, "annual": q2(stay),
+                              "per_user_monthly": pm(stay), "goes": False})
+        services = Decimal(str(s.get("target_services_annual") or 0))
+        plan = Decimal(str(s["target_spend_annual"])) - services
+        after.insert(0, {"kind": "plan", "name": s.get("target_label") or s.get("target_sku_reference") or "",
+                         "annual": q2(plan), "per_user_monthly": pm(plan)})
+        sc, rs = isc.get(s["scenario_id"]), raw_sc.get(s["scenario_id"])
+        if sc is not None and rs is not None:
+            for n, (sv, price) in enumerate(zip(rs.services, sc.service_prices_annual), start=1):
+                after.insert(n, {"kind": "service", "name": sv.name, "annual": q2(price * hc),
+                                 "per_user_monthly": pm(price * hc)})
+        v = view[pid]
+        out[pid] = {"persona_id": pid, "headcount": s["headcount"], "today": today, "after": after,
+                    **{k: v[k] for k in ("today_per_user_monthly", "after_per_user_monthly",
+                                         "delta_per_user_monthly", "today_annual", "after_annual",
+                                         "delta_annual", "delta_horizon", "horizon_years")}}
+    return out
+
+
+def seats_outside_view(i, result: dict) -> list[dict]:
+    """Seats beyond the people in the groups (ENGINE_SPEC 6.0a, D32), each with the
+    answer given in the GUI and what it means: retired with the tool, staying, or
+    carried forward. Priced at the same price per user; in no group's figures."""
+    from decimal import Decimal
+
+    from tco_engine.interpret import MANAGED_PREFIX
+
+    q2 = lambda v: float(Decimal(v).quantize(Decimal("0.01")))
+    retired = {x["third_party_product_id"]: x for x in
+               (result.get("rollup") or {}).get("extra_seats_retired") or []}
+    tools = {t.id: t for t in i.tools}
+    rows = []
+    for t in i.tools:
+        if t.managed_share_of or t.extra_seats <= 0:
+            continue
+        share = tools.get(MANAGED_PREFIX + t.id)
+        annual = t.extra_annual + (share.extra_annual if share else Decimal("0"))
+        gone = Decimal(str(retired[t.id]["annual"])) if t.id in retired else Decimal("0")
+        if share and share.id in retired:
+            gone += Decimal(str(retired[share.id]["annual"]))
+        state = ("retired" if t.id in retired else
+                 "waiting" if t.extra_seats_answer == "ExtraSeats" else
+                 "kept" if t.extra_seats_answer == "PeopleWhoStay" else "assumed_kept")
+        rows.append({"kind": "tool", "id": t.id, "name": t.name, "seats": t.stated_seats,
+                     "people": t.people_held, "extra_seats": t.extra_seats,
+                     "annual": q2(annual), "retired_annual": q2(gone), "state": state})
+    headcount = {p.id: p.headcount for p in i.raw.personas}
+    for l in i.licence_lines:
+        rl = next(x for x in i.raw.licence_lines if x.id == l.id)
+        if not l.in_scope or rl.coverage_scope == "TenantWide":
+            continue
+        people = sum(headcount.get(pid, 0) for pid in l.applies_to)
+        extra = (rl.quantity_assigned or 0) - people
+        if extra > 0:
+            rows.append({"kind": "licence", "id": l.id, "name": rl.sku_reference or "Microsoft licence",
+                         "seats": rl.quantity_assigned, "people": people, "extra_seats": extra,
+                         "annual": q2(l.effective_price_annual * extra), "retired_annual": 0.0,
+                         "state": "carried_forward"})
+    return rows
+
+
+def run_rate_parts(result: dict) -> dict:
+    """How the groups' change adds up to the run rate, savings-positive: the change
+    across the groups, the extra seats retired with their tools, tools today's
+    licences already cover for groups with no change, and unused licences dropped.
+    The parts sum to the headline's run rate (ENGINE_SPEC 6.8a, 6.11)."""
+    from decimal import Decimal
+
+    d = lambda v: Decimal(str(v or 0))
+    r = result.get("rollup") or {}
+    h = r.get("headline") or {}
+    groups = -sum((d(s["delta_annual"]) for s in result.get("scenarios") or [] if s.get("in_scope")),
+                  Decimal("0"))
+    extra = d(r.get("extra_seats_retired_annual"))
+    unused = d(h.get("overlicensing_annual"))
+    run_rate = d(h.get("run_rate_annual"))
+    # Quick wins no move touches (a tool's duplicate seats held by a group with no
+    # plan): the quick wins less the part the moves already credit (6.8a).
+    untouched = d(r.get("quick_win_savings_annual")) - d(r.get("freed_redundant_today_annual"))
+    q2 = lambda v: float(v.quantize(Decimal("0.01")))
+    return {"groups_annual": q2(groups), "extra_seats_annual": q2(extra),
+            "untouched_quick_wins_annual": q2(untouched), "unused_annual": q2(unused),
+            "run_rate_annual": q2(run_rate)}
 
 
 # The bridge's third-party groups: which products each draws on, and which of their

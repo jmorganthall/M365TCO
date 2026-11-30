@@ -86,9 +86,9 @@ def test_the_customer_name_stands_in_when_there_is_no_customer_logo(client):
     assert "<h1 class='cover-title'>Plain Co</h1>" in html
 
 
-def test_third_party_spend_bar_reconciles_to_todays_spend(client):
-    """Retired now + retired by the plans + remains on reduced tools + kept as is =
-    today's counted third-party spend, from engine figures only."""
+def test_group_page_lines_add_up_to_its_totals(client):
+    """Each group's page adds up: today's lines to today's total and the future
+    lines to the future total, from the backend's figures only (D32)."""
     eid = client.post("/api/engagements", json={"customer_name": "Bar Co"}).json()["id"]
     p = client.post(f"/api/engagements/{eid}/personas", json={"name": "Staff", "headcount": 100}).json()
     for sku, price in [("Office 365 E3", 276), ("Enterprise Mobility + Security E3", 127)]:
@@ -112,10 +112,24 @@ def test_third_party_spend_bar_reconciles_to_todays_spend(client):
         "target_unit_price_annual": 684, "in_scope": True})
 
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    today = int(re.search(r"Today these tools cost <b>\$([\d,]+)</b>", html).group(1).replace(",", ""))
-    legend = html.split("<div class='legend'>")[1].split("<table")[0]
-    parts = [int(v.replace(",", "")) for v in re.findall(r"<b>\$([\d,]+)</b>", legend)]
-    assert len(parts) >= 2 and sum(parts) == today
+    # The group's page: every line on each side adds up to that side's total
+    # (per year, whole dollars), and the change is future − today.
+    page = html.split("<h1>Staff</h1>")[1].split("</section>")[0]
+
+    def side(title):
+        block = page.split(f"<h3>{title}</h3>")[1].split("</table>")[0]
+        rows = re.findall(r"<td class='num muted'>\$([\d,]+)</td>", block)
+        total = re.search(r"<tr class='total'><td>[^<]+</td><td class='num'>[^<]+</td>"
+                          r"<td class='num'>\$([\d,]+)</td>", block).group(1)
+        return [int(v.replace(",", "")) for v in rows], int(total.replace(",", ""))
+
+    today_rows, today = side("Today's Spend")
+    after_rows, after = side("Future Spend")
+    assert len(today_rows) == 5 and abs(sum(today_rows) - today) <= len(today_rows)
+    assert abs(sum(after_rows) - after) <= len(after_rows)
+    # The EDR tool's 50 seats beyond Staff are in no group: shown, unanswered, kept.
+    seats = html.split("<h2>Seats Outside These Groups</h2>")[1].split("</section>")[0]
+    assert "EDR Tool" in seats and "Not yet confirmed, so counted as staying" in seats
 
 
 def test_engagement_brand_colours_are_retired(client):
@@ -126,9 +140,9 @@ def test_engagement_brand_colours_are_retired(client):
     assert "brand_logo_data_url" in cols             # kept: the customer's logo
 
 
-def test_spend_bridge_ends_on_the_headline_run_rate(client):
-    """The bridge reconciles to the headline: its last line is the run rate per year,
-    in the same notation (savings plain, costs in brackets)."""
+def test_bottom_line_adds_up_to_the_headline_run_rate(client):
+    """The bottom line reconciles to the headline: the groups' change plus the
+    unused licences dropped is the run rate per year, in words (saves / costs)."""
     eid = client.post("/api/engagements", json={"customer_name": "Bridge Co"}).json()["id"]
     p = client.post(f"/api/engagements/{eid}/personas", json={"name": "Staff", "headcount": 100}).json()
     client.post(f"/api/engagements/{eid}/current-licenses", json={
@@ -139,7 +153,8 @@ def test_spend_bridge_ends_on_the_headline_run_rate(client):
         "target_unit_price_annual": 684, "in_scope": True})
     rr = client.post(f"/api/engagements/{eid}/compute").json()["rollup"]["headline"]["run_rate_annual"]
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    bridge = html.split("<h1>Spend Bridge</h1>")[1].split("</section>")[0]
-    want = f"${abs(rr):,.0f}" if rr >= 0 else f"(${abs(rr):,.0f})"
-    assert f"<td>Run rate per year</td><td class='num {'pos' if rr > 0 else ''}'>{want}</td>" in bridge
-    assert "−$" not in bridge                       # one sign convention, no minus signs
+    recon = html.split("<table class='ledger recon'>")[1].split("</table>")[0]
+    want = (f"<span class='pos'>saves ${rr:,.0f}</span>" if rr > 0 else f"costs ${-rr:,.0f} more")
+    assert ("<tr class='total'><td>Each year at full run rate</td>"
+            f"<td class='num'>{want}</td></tr>") in recon
+    assert "Unused licences you confirmed aren&#x27;t needed" in recon

@@ -20,7 +20,7 @@ def test_help_text_has_steps_fields_and_method(client):
     assert set(h["steps"]) == {"customer", "groups", "tools", "future", "gaps", "review", "summary"}
     for key, f in h["fields"].items():
         assert f["ask"].strip() and f["why"].strip(), key
-    assert [m["title"] for m in h["method"]][:2] == ["What we compared", "Personas"]
+    assert [m["title"] for m in h["method"]][:2] == ["What we compared", "Cost per user"]
 
 
 def test_every_tooltip_in_the_gui_has_help_text(client):
@@ -131,7 +131,7 @@ def test_customer_pdf_records_a_presented_snapshot(client):
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
     assert r.content.startswith(b"%PDF")
     assert 'filename="Report-Co-M365-TCO-' in r.headers["content-disposition"]
-    # Cover, the opportunity, one persona, the bridge, tools, assumptions, next steps.
+    # Cover, the bottom line, the tools, today, one group, assumptions, next steps.
     assert _pages(r.content) >= 5
     first = client.get(f"/api/engagements/{eid}").json()["presented_snapshot_id"]
     snaps = client.get(f"/api/engagements/{eid}/snapshots").json()
@@ -156,11 +156,10 @@ def test_customer_pdf_skips_an_unreadable_logo(client):
     assert client.post(f"/api/engagements/{eid}/customer-report.pdf").status_code == 200
 
 
-def test_customer_pdf_economic_impact_matches_the_run_rate(client):
-    """A persona's Economic impact reads Today → With this plan → net, and adds up:
-    cost today − cost with the plan = the net; the net = the tools today's
-    licences already cover ("Retire duplicate tools") + the move itself, which is
-    the persona's consolidation run rate (ENGINE_SPEC 6.8a)."""
+def test_customer_pdf_group_page_matches_the_result(client):
+    """A group's page reads Today → Our recommendation → Future spend → The change,
+    per user per month, and its totals are the result's (views.persona_ledgers):
+    the change per year is the group's delta, and future − today is the change."""
     from io import BytesIO
     from pypdf import PdfReader
 
@@ -189,20 +188,15 @@ def test_customer_pdf_economic_impact_matches_the_run_rate(client):
     pdf = client.post(f"/api/engagements/{eid}/customer-report.pdf").content
     text = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages)
     text = re.sub(r"\s+", " ", text)
-    def money(pattern):
-        m = re.search(pattern + r" (\(?)\$([\d,]+)\)?", text)
-        v = float(m.group(2).replace(",", ""))
-        return -v if m.group(1) else v
-
-    today = money(r"Cost today")
-    plan = money(r"Cost with this plan")
-    net = money(r"Saves per year") if "Saves per year" in text else -money(r"Costs more per year")
-    dup = money(r"Tools today's licences already cover \(SSO Tool\)")
-    move = money(r"Moving to this plan")
-    assert abs((today - plan) - net) <= 1
-    assert abs((dup + move) - net) <= 1
-    h = client.post(f"/api/engagements/{eid}/compute").json()["rollup"]["headline"]
-    rr = sum(i["annual_amount"] for i in h["items"]
-             if i["sub_line"] == "consolidation" and i["persona_id"] == kw["id"])
-    assert abs(move - rr) <= 1   # the move is the persona's consolidation run rate
-    assert dup > 0 and "EDR Tool" in text
+    led = client.post(f"/api/engagements/{eid}/compute").json()
+    led = client.get(f"/api/engagements/{eid}/result").json()["views"]["persona_ledgers"][kw["id"]]
+    assert f"Today ${led['today_per_user_monthly']:,.2f} ${led['today_annual']:,.0f}" in text
+    assert f"With this plan ${led['after_per_user_monthly']:,.2f} ${led['after_annual']:,.0f}" in text
+    assert abs((led["after_annual"] - led["today_annual"]) - led["delta_annual"]) <= 1
+    d = led["delta_per_user_monthly"]
+    assert f"{'+' if d > 0 else '−'}${abs(d):,.2f} per user per month" in text
+    # Both tools go with E5 — the one today's licences already cover, and the one
+    # only the plan retires; neither is in the future spend.
+    gone = [r["name"] for r in led["today"] if r["kind"] == "tool" and r["goes"]]
+    assert sorted(gone) == ["EDR Tool", "SSO Tool"]
+    assert not [r for r in led["after"] if r["kind"] == "tool"]

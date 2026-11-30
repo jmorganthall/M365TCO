@@ -2,20 +2,25 @@
 
 The HTML readout and the customer PDF are the same HTML: the browser shows it as a
 page, and WeasyPrint prints it (paged media: a cover, running footer, page
-numbers). Order (docs/WALKTHROUGH.md §7):
+numbers). Order (docs/GUIDED_PLAN.md phase 15, refining docs/WALKTHROUGH.md §7);
+every cost is per user per month (TARGET_SCHEMA D32), and the document reports
+answers, never asks:
 
 1. Cover — the practice logo and the customer logo (or name) on white, a band in
    the practice's primary colour with the title and tagline.
-2. The opportunity — the full run rate over the horizon (ENGINE_SPEC 6.11), the run
-   rate beside it, each source with its share of the savings, then the ramp.
-3. Quick wins.
-4. One page per persona — today, the recommended plan, what it replaces, its
-   economic impact itemised to its run rate, capability changes, the narrative.
-5. How we get to the number — the spend bridge.
-6. Third-party tools — today's spend split by what happens to it, then each tool.
-7. Assumptions and sources, how the run rate is timed, how we calculated this.
-8. Recommended next steps and the practice's closing block.
+2. The bottom line — the full run rate over the horizon (ENGINE_SPEC 6.11), then
+   every group today and after per user per month, how the groups' change adds up
+   to the run rate, and the ramp.
+3. Your third-party tools — each tool's users, price per user and outcomes.
+4. What each person costs today — each group's Microsoft and tools per user.
+5. One page per group — today's spend, our recommendation, future spend, the
+   change and capability changes, the narrative.
+6. Seats outside these groups — each mismatch and the answer given.
+7. Results by section and "Replacing your MDR", when practice services are used.
+8. Assumptions and sources, how we calculated this.
+9. Recommended next steps and the practice's closing block.
 
+The item-by-item timing and each tool's disposition are in the spreadsheet export.
 It only displays what the engine and the capability comparison computed. The
 practice's branding comes from PracticeBranding (services/branding), the
 customer's logo from the engagement; nothing about either is hard-coded.
@@ -37,17 +42,7 @@ from . import help_text
 
 E = html.escape
 
-SUB_LINES = (
-    ("duplicate_spend", "duplicate_spend_annual", "Retire duplicate tools",
-     "Already covered by your current licences"),
-    ("consolidation", "consolidation_annual", "Move to the recommended plans",
-     "Each persona's new Microsoft plan, and the tools it replaces"),
-    ("overlicensing", "overlicensing_annual", "Drop unused licences",
-     "Seats you confirmed aren't needed"),
-)
 _WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-ACTION = {"FullyEliminated": ("Retire", "retire"), "PartiallyReduced": ("Reduce seats", "reduce"),
-          "Unchanged": ("Keep", "keep")}
 
 
 # ---- Formatting --------------------------------------------------------------
@@ -85,6 +80,24 @@ def _amt(v, *, cls=True) -> str:
     if v < 0:
         return f"({_usd0(v)})"
     return "$0"
+
+
+def _chg(v, places: int = 2) -> str:
+    """A change in cost, signed for a person to read: + costs more, − saves."""
+    v = _f(v)
+    if round(v, places) == 0:
+        return f"${0:,.{places}f}"
+    sign = "+" if v > 0 else "−"
+    cls = "" if v > 0 else " class='pos'"
+    return f"<span{cls}>{sign}${abs(v):,.{places}f}</span>"
+
+
+def _yr(v) -> str:
+    """A savings-positive yearly amount in words: saves $X / costs $X more."""
+    v = _f(v)
+    if round(v) == 0:
+        return "$0"
+    return f"<span class='pos'>saves {_usd0(v)}</span>" if v > 0 else f"costs {_usd0(-v)} more"
 
 
 def _pct(v) -> str:
@@ -189,9 +202,9 @@ def build_html(eng: models.Engagement, result: dict, gaps: list[dict],
                                               licence_lines=(), tools=(), scenarios=()))
     ctx = _Context(eng, result, gaps, brand, prepared, interpreted)
     body = "".join([
-        ctx.footer("running-footer"), ctx.cover(), ctx.opportunity(), ctx.quick_wins(),
-        ctx.today_costs(), ctx.persona_pages(), ctx.bridge(), ctx.sections(), ctx.mdr(), ctx.third_party(), ctx.assumptions(),
-        ctx.next_steps(), ctx.footer("screen-footer"),
+        ctx.footer("running-footer"), ctx.cover(), ctx.opportunity(), ctx.tool_inventory(),
+        ctx.today_costs(), ctx.persona_pages(), ctx.seats_outside(), ctx.sections(), ctx.mdr(),
+        ctx.assumptions(), ctx.next_steps(), ctx.footer("screen-footer"),
     ])
     title = f"{eng.customer_name or 'Customer'} — Microsoft 365 TCO"
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -240,16 +253,6 @@ class _Context:
         self.left_out_tools = {f.tool_id for f in self.interp.findings if f.code == "tool_incomplete"}
         # Totals and groupings computed once for every readout (services/results.views).
         self.views = result.get("views") or results_views(result)
-        cons = self.views["consolidation_by_persona"]
-        self.run_rate_by_pid = {pid: c["annual"] for pid, c in cons.items()}
-        self.timed_by_pid = {pid: c["timed"] for pid, c in cons.items()}
-        # Each duplicate tool's share of its year counted within the horizon (its
-        # quick win's timed amount ÷ annual amount), to time a persona's part of it.
-        self.qw_factor: dict[str, float] = {
-            i["item_key"][3:]: _f(i["amount"]) / _f(i["annual_amount"])
-            for i in self.items
-            if i.get("kind") == "quick_win" and str(i.get("item_key", "")).startswith("qw:")
-            and _f(i.get("annual_amount"))}
 
     def _tlabel(self, s) -> str:
         return s.get("target_label") or s.get("target_sku_reference") or "—"
@@ -299,7 +302,7 @@ class _Context:
             "</div></section>"
         )
 
-    # ---- 2. The opportunity ----------------------------------------------------
+    # ---- 2. The bottom line: the headline and every group per user ------------
     def opportunity(self) -> str:
         h = self.h
         rr = _f(h.get("run_rate_annual"))
@@ -313,53 +316,24 @@ class _Context:
                  f"full run rate reached after the {months} months modelled")
         if rr > 0:
             word, cls = f"saved over {months} months at full run rate", "saved"
-            pre = ""
         elif rr < 0 and n_new:
             # A cost that buys confirmed new capabilities leads with what it buys (W6).
-            pre, cls = "", "added"
+            cls = "added"
             word = (f"investment over {months} months at full run rate, gaining {_count(n_new)} "
                     f"new {_plural(n_new, 'capability', 'capabilities')}")
         elif rr < 0:
-            pre, word, cls = "", f"net added cost over {months} months at full run rate", "added"
+            word, cls = f"net added cost over {months} months at full run rate", "added"
         else:
-            pre, word, cls = "", "no net change at full run rate", "added"
+            word, cls = "no net change at full run rate", "added"
         band = (
             "<div class='hero-band'>"
-            "<div class='eyebrow on-dark'>The Bottom Line</div>"
-            f"<div class='hero-figure {cls}'>{pre}{_usd0(horizon_total)}</div>"
+            "<div class='eyebrow on-dark'>Over the period modelled</div>"
+            f"<div class='hero-figure {cls}'>{_usd0(horizon_total)}</div>"
             f"<div class='hero-word'>{E(word)}</div>"
             f"<div class='hero-sub'><b>{_usd0(rr)}</b> a year once every contract has renewed"
             f"{(' · ' + reach) if reach else ''}</div>"
             "</div>"
         )
-
-        # Each source, with its share of the savings (from the engine: shares
-        # are of the saving sub-lines, never of the net).
-        shares = h.get("savings_shares") or {}
-        cards, n = [], 0
-        marks = "①②③"
-        shown = [(k, f, label, note) for k, f, label, note in SUB_LINES
-                 if k == "consolidation" or _f(h.get(f))]
-        for key, field, label, note in shown:
-            v = _f(h.get(field))
-            mark = marks[n] + " " if len(shown) > 1 else ""
-            n += 1
-            share = (f"<div class='share'>{shares[key]}%<span>of the savings</span></div>"
-                     if key in shares else "")
-            head = f"{mark}{E(label)}"   # a cost needs no "less": its brackets say so
-            body = ""
-            if key == "consolidation" and self.in_scope:
-                rows = "".join(
-                    f"<tr><td class='num'>{_amt(self.run_rate_by_pid.get(s['persona_id'], 0))}</td>"
-                    f"<td><b>{E(s['persona_name'])}</b> <span class='muted'>({s['headcount']:,})</span>"
-                    f" → <b>{E(self._tlabel(s))}</b></td></tr>"
-                    for s in self.in_scope)
-                body = f"<table class='moves'>{rows}</table>"
-            cards.append(
-                f"<div class='source {'cost' if v < 0 else ''}'><div class='source-main'>"
-                f"<div class='source-label'>{head}</div><div class='source-note'>{E(note)}</div>"
-                f"<div class='source-value'>{_amt(v)} <span class='per'>a year</span></div>"
-                f"{body}</div>{share}</div>")
 
         caveats = []
         assumed = sum(1 for lic in self.eng.licenses_in_scope if lic.source_tag == "ListPrice")
@@ -374,16 +348,60 @@ class _Context:
         n_drop = len(self.result.get("dropped_capability") or [])
         if n_drop:
             caveats.append(f"Includes capability trade-offs for {n_drop} "
-                           f"{_plural(n_drop, 'persona')} — see each persona's page.")
+                           f"{_plural(n_drop, 'group')} — see each group's page.")
         caveat = f"<p class='caveat'>{' '.join(caveats)}</p>" if caveats else ""
 
         return (
             "<section class='page opportunity'>"
             "<div class='eyebrow'>Microsoft 365 · Licensing View</div>"
-            "<h1>The Opportunity</h1>"
-            f"{band}<div class='sources'>{''.join(cards)}</div>{caveat}{self._ramp()}"
+            "<h1>The Bottom Line</h1>"
+            f"{band}{self._groups_table()}{caveat}{self._ramp()}"
             "</section>"
         )
+
+    def _groups_table(self) -> str:
+        """Every group today and after, per user per month (views.personas and
+        views.persona_totals), then how the groups' change adds up to the run rate
+        (views.run_rate_parts). Nothing is added up here."""
+        rows = [v for v in self.views.get("personas") or [] if v["headcount"] > 0]
+        if not rows:
+            return ""
+        t = self.views["persona_totals"]
+        body = "".join(
+            f"<tr><td><b>{E(getattr(self.personas.get(v['persona_id']), 'name', '') or 'Group')}</b>"
+            f"<div class='muted small'>{E(v['plan']) if v['has_plan'] else 'No change'}</div></td>"
+            f"<td class='num'>{v['headcount']:,}</td>"
+            f"<td class='num'>{_usd2(v['today_per_user_monthly'])}</td>"
+            f"<td class='num'>{_usd2(v['after_per_user_monthly'])}</td>"
+            f"<td class='num'><b>{_chg(v['delta_per_user_monthly'], 2)}</b></td>"
+            f"<td class='num'>{_chg(v['delta_annual'], 0)}</td></tr>" for v in rows)
+        total = (f"<tr class='total'><td>Everyone</td><td class='num'>{t['headcount']:,}</td>"
+                 f"<td class='num'>{_usd2(t['today_per_user_monthly'])}</td>"
+                 f"<td class='num'>{_usd2(t['after_per_user_monthly'])}</td>"
+                 f"<td class='num'>{_chg(t['delta_per_user_monthly'], 2)}</td>"
+                 f"<td class='num'>{_chg(t['delta_annual'], 0)}</td></tr>")
+        parts = self.views.get("run_rate_parts") or {}
+        lines = [("The groups' change", parts.get("groups_annual"), True),
+                 ("Extra seats retired with their tools (see Seats Outside These Groups)",
+                  parts.get("extra_seats_annual"), False),
+                 ("Tools your current licences already cover, for groups with no change",
+                  parts.get("untouched_quick_wins_annual"), False),
+                 ("Unused licences you confirmed aren't needed", parts.get("unused_annual"), False)]
+        shown = [(l, v) for l, v, always in lines if always or abs(_f(v)) >= 0.5]
+        recon = ""
+        if len(shown) > 1:
+            recon = ("<table class='ledger recon'><tbody>"
+                     + "".join(f"<tr><td>{E(l)}</td><td class='num'>{_yr(v)}</td></tr>" for l, v in shown)
+                     + f"<tr class='total'><td>Each year at full run rate</td>"
+                       f"<td class='num'>{_yr(parts.get('run_rate_annual'))}</td></tr></tbody></table>")
+        return (
+            "<h2>Every Group, per User per Month</h2>"
+            "<p class='lede'>What each person costs today and with the recommended plan: their "
+            "Microsoft licences plus every tool they have. + costs more, − saves.</p>"
+            "<table class='data'><thead><tr><th>Group</th><th class='num'>People</th>"
+            "<th class='num'>Today</th><th class='num'>Future</th>"
+            "<th class='num'>Change / user / mo</th><th class='num'>Change / yr</th></tr></thead>"
+            f"<tbody>{body}{total}</tbody></table>{recon}")
 
     def _ramp(self) -> str:
         h = self.h
@@ -429,48 +447,47 @@ class _Context:
             f"<table class='ramp'>{''.join(out)}</table></div>"
         )
 
-    # ---- 3. Quick wins ---------------------------------------------------------
-    def quick_wins(self) -> str:
-        qws = self.rollup.get("quick_wins") or []
-        if not qws:
-            return ""
-        total = self.rollup.get("quick_win_savings_annual") or 0
-        rows = "".join(
-            f"<tr class='qw-main'><td><b>{E(q['third_party_product_name'])}</b></td>"
-            f"<td>{''.join(f'<span class=chip>{E(self.outcome_name.get(i, i))}</span>' for i in q['duplicated_outcome_ids'])}</td>"
-            f"<td class='num'>{q['covered_count']:,}</td>"
-            f"<td class='num'>{q['displaced_today']:,}"
-            + (f" <span class='muted'>of {q['covered_count']:,}</span>" if q["residual_today"] else "")
-            + f"</td><td class='num'>{_amt(q['credited_annual'])}</td></tr>"
-            + self._quick_win_who(q)
-            for q in qws)
-        return (
-            "<section class='block keep'><div class='eyebrow'>① Duplicate Spend</div>"
-            "<h2>Quick Wins</h2>"
-            "<p class='lede'>Your current Microsoft licences already do what these tools do. Each "
-            "can be switched off at its renewal, with no licensing change: "
-            f"<b class='pos'>{_usd0(total)}</b> a year.</p>"
-            "<table class='data'><thead><tr><th>Tool</th><th>Already in your licences</th>"
-            "<th class='num'>Seats</th><th class='num'>Covered today</th><th class='num'>A year</th>"
-            f"</tr></thead><tbody>{rows}</tbody></table></section>"
-        )
+    # ---- 3. Third-party tool inventory -----------------------------------------
+    def tool_inventory(self) -> str:
+        """Every third-party tool: the users it covers, its price per user per month
+        (D32; a managed tool's managed part included) and the outcomes it covers —
+        as the interpreter reads them."""
+        from tco_engine.interpret import MANAGED_PREFIX
 
-    def _quick_win_who(self, q) -> str:
-        """The row under a quick win: which personas already have it, and through
-        which current licence — one entry per persona, most seats first
-        (services/results.views `quick_win_who`, engine §6.10 covered_by)."""
-        who = self.views["quick_win_who"].get(q["third_party_product_id"]) or []
-        if not who:
+        by_id = {t.id: t for t in self.interp.tools}
+        tools = [t for t in self.interp.tools if not t.managed_share_of]
+        if not tools:
             return ""
-        parts = []
-        for w in who:
-            cs = w["licences"]
-            lic = (E(cs[0]["sku_reference"] or "a current licence") if len(cs) == 1 else ", ".join(
-                f"{E(c['sku_reference'] or 'a current licence')} ({c['seats']:,})" for c in cs))
-            parts.append(f"<div class='who'><b>{E(w['persona_name'])}</b> · {w['seats']:,} seats"
-                         f" <span class='muted'>via {lic}</span></div>")
-        return (f"<tr class='qw-who'><td></td><td colspan='4'><div class='who-label'>Already covered for</div>"
-                f"{''.join(parts)}</td></tr>")
+        names = {p.id: p.name for p in self.eng.personas}
+        everyone = set(names)
+
+        def row(t):
+            share = by_id.get(MANAGED_PREFIX + t.id)
+            per_user = t.cost_per_person + (share.cost_per_person if share else 0)
+            annual = t.effective_annual_cost + (share.effective_annual_cost if share else 0)
+            outs = set(t.delivered_outcome_ids) | (set(share.delivered_outcome_ids) if share else set())
+            uses = sorted(self.outcome_name[o] for o in outs if o in self.outcome_name)
+            held = ("All groups" if t.assumed or set(t.applies_to) >= everyone and len(everyone) > 1
+                    else ", ".join(names.get(p, "") for p in t.applies_to) or "No group")
+            note = ""
+            if share:
+                note = f" · includes the managed service, {_usd2(_f(share.cost_per_person) / 12)}"
+            if t.id in self.left_out_tools:
+                note += " · left out of the numbers: its cost, users or uses are missing"
+            return (annual, f"<tr><td><b>{E(t.name)}</b><div class='muted small'>{E(held)}{note}</div></td>"
+                    f"<td class='num'>{t.people_covered:,}</td>"
+                    f"<td class='num'>{_usd2(_f(per_user) / 12)}</td>"
+                    f"<td>{E(', '.join(uses)) or '—'}</td></tr>")
+
+        body = "".join(r for _, r in sorted((row(t) for t in tools), key=lambda x: -_f(x[0])))
+        return (
+            "<section class='page'><div class='eyebrow'>Today</div>"
+            "<h1>Your Third-Party Tools</h1>"
+            "<p class='lede'>Every tool in this review: the users it covers, what it costs per user "
+            "per month, and what it does.</p>"
+            "<table class='data'><thead><tr><th>Tool</th><th class='num'>Users</th>"
+            "<th class='num'>Per user / mo</th><th>Outcomes it covers</th></tr></thead>"
+            f"<tbody>{body}</tbody></table></section>")
 
     # ---- 3b. What each person costs today ---------------------------------------
     def today_costs(self) -> str:
@@ -498,7 +515,7 @@ class _Context:
         note = (f"<p class='muted small'>Plus {_usd(standing)} a year for tool seats held by people "
                 "outside these groups.</p>") if standing > 0 else ""
         return (
-            "<section class='block keep'><div class='eyebrow'>Today</div>"
+            "<section class='page'><div class='eyebrow'>Today</div>"
             "<h1>What Each Person Costs Today</h1>"
             "<p class='lede'>Each group's share of its Microsoft licences and of every tool it has, "
             "per person per month.</p>"
@@ -507,113 +524,63 @@ class _Context:
             "<th class='num'>Per user / mo</th><th class='num'>Per year</th></tr></thead>"
             f"<tbody>{body}{total}</tbody></table>{note}</section>")
 
-    # ---- 4. One page per persona ----------------------------------------------
+    # ---- 5. One page per group --------------------------------------------------
     def persona_pages(self) -> str:
         return "".join(self._persona(s) for s in self.in_scope)
 
     def _persona(self, s) -> str:
+        """Read top to bottom: today's spend, our recommendation, future spend, the
+        change and new capabilities — all per user per month (views.persona_ledgers)."""
         pid = s["persona_id"]
+        led = (self.views.get("persona_ledgers") or {}).get(pid)
+        if not led:
+            return ""
         p = self.personas.get(pid)
         g = self.gaps_by_pid.get(pid) or {}
         desc = (p.description or "").strip() if p is not None else ""
         head = (
-            "<div class='persona-head'><div class='eyebrow'>Persona</div>"
+            "<div class='persona-head'><div class='eyebrow'>Group</div>"
             f"<h1>{E(s['persona_name'])}</h1>"
             f"<div class='persona-meta'>{s['headcount']:,} people"
             + (f" · {E(desc)}" if desc else "") + "</div></div>")
 
-        # Today
-        refs, tools = self.today_of(pid)
-        lic_chips = "".join(f"<span class='chip plain'>{E(r)}</span>" for r in sorted(refs))
-        today = "<div class='col'><h3>Today</h3>"
-        today += (f"<div class='label'>Microsoft licences</div><div class='chips'>{lic_chips}</div>"
-                  if lic_chips else "<p class='muted'>No Microsoft licences recorded.</p>")
-        if tools:
-            today += ("<div class='label'>Other tools</div><table class='data compact'><tbody>"
-                      + "".join(
-                          f"<tr><td><b>{E(t.name)}</b><div class='muted'>"
-                          f"{E(', '.join(sorted(self.tool_uses.get(t.id, []))))}</div></td>"
-                          f"<td class='num muted'>{'renews ' + _date(t.renewal_date) if t.renewal_date else 'no date'}</td></tr>"
-                          for t in tools)
-                      + "</tbody></table>")
-        today += "</div>"
+        def ledger(title, rows, total_label, total_pm, total_yr):
+            def note(r):
+                if r.get("partly"):
+                    return " <span class='muted small'>· partly replaced: the managed service stays</span>"
+                if r.get("managed_annual"):
+                    return " <span class='muted small'>· includes the managed service</span>"
+                return ""
+            body = "".join(
+                f"<tr><td>{E(r['name'])}{note(r)}</td><td class='num'>{_usd2(r['per_user_monthly'])}</td>"
+                f"<td class='num muted'>{_usd0(r['annual'])}</td></tr>" for r in rows)
+            return (f"<h3>{title}</h3><table class='data compact'><thead><tr><th></th>"
+                    "<th class='num'>Per user / mo</th><th class='num'>Per year</th></tr></thead>"
+                    f"<tbody>{body}<tr class='total'><td>{total_label}</td>"
+                    f"<td class='num'>{_usd2(total_pm)}</td><td class='num'>{_usd0(total_yr)}</td></tr>"
+                    "</tbody></table>")
 
-        per_seat = (_f(s["target_spend_annual"]) / s["headcount"]) if s.get("headcount") else 0
-        plan = ("<div class='col'><h3>Recommended Plan</h3>"
-                f"<div class='plan'>{E(self._tlabel(s))}</div>"
-                f"<div class='muted'>{_usd0(per_seat)} per person per year</div>")
-        offs = s.get("offsets") or []
-        replaced = [o for o in offs if _f(o.get("credited_offset_annual")) > 0]
-        if replaced:
-            # Named here; their amounts are in the Economic Impact below.
-            plan += ("<div class='label'>Replaces</div><div class='chips'>"
-                     + "".join(f"<span class='chip plain'>{E(o['third_party_product_name'])}</span>"
-                               for o in replaced) + "</div>")
-        plan += "</div>"
-
-        # Economic impact, told the way a person reads it: what this group costs
-        # today (Microsoft + the tools the plan replaces), what it costs with the
-        # plan, and the net. The net is then split into the tools today's
-        # licences already cover (headline ① Retire duplicate tools) and the move
-        # itself (② consolidation, ENGINE_SPEC 6.8a), so it still reconciles with
-        # the headline and nothing is counted twice.
-        replaced_total = sum(_f(o["credited_offset_annual"]) for o in replaced)
-        today_total = _f(s["current_microsoft_annual"]) + replaced_total
-        net = -_f(s.get("delta_annual"))                      # savings-positive
-        dup = [o for o in offs if _f(o.get("redundant_today_annual")) > 0]
-        today_only = sum(_f(o["redundant_today_annual"]) for o in dup)
-        move = -_f(s.get("move_incremental_delta_annual"))    # savings-positive
-        kept = [t.name for t in tools
-                if t.id not in {o["third_party_product_id"] for o in replaced}]
-
-        def money_row(label, value, cls=""):
-            return (f"<tr{' class=' + repr(cls) if cls else ''}><td>{label}</td>"
-                    f"<td class='num'>{value}</td></tr>")
-
-        rows = [
-            money_row("<b>Today</b>", ""),
-            money_row("Microsoft licences", _usd0(s["current_microsoft_annual"])),
-        ]
-        if replaced:
-            rows.append(money_row("Third-party tools this plan replaces", _usd0(replaced_total)))
-            rows += [money_row(E(o["third_party_product_name"]), _usd0(o["credited_offset_annual"]), "sub")
-                     for o in replaced]
-        rows += [
-            money_row("Cost today", f"<b>{_usd0(today_total)}</b>", "subtotal"),
-            money_row("<b>With this plan</b>", ""),
-            money_row("Microsoft licences", _usd0(s["target_spend_annual"])),
-        ]
-        rows.append(money_row("Cost with this plan", f"<b>{_usd0(s['target_spend_annual'])}</b>", "subtotal"))
-        if net > 0:
-            rows.append(money_row("Saves per year", f"<span class='pos'>{_usd0(net)}</span>", "total"))
-        elif net < 0:
-            rows.append(money_row("Costs more per year", _usd0(net), "total"))
-        else:
-            rows.append(money_row("No change per year", "$0", "total"))
-        if today_only > 0:
-            names = ", ".join(sorted({o["third_party_product_name"] for o in dup}))
-            rows += [
-                money_row(f"Tools today's licences already cover ({E(names)})", _amt(today_only), "sub"),
-                money_row("Moving to this plan", _amt(move), "sub"),
-            ]
-
-        # Over the horizon: the move's timed items plus this group's share of each
-        # duplicate tool, timed from that tool's renewal like its quick win.
-        timed = self.timed_by_pid.get(pid, 0.0) + sum(
-            _f(o["redundant_today_annual"]) * self.qw_factor.get(o["third_party_product_id"], 0.0)
-            for o in dup)
-        word = "saves" if timed > 0 else "costs" if timed < 0 else "changes"
-        note = (f"Over the {self.months} months modelled, as each contract renews, this "
-                f"{word} <b>{_usd0(timed)}</b>.")
-        if kept:
-            note += f" Stays as it is, at today's cost: {E(', '.join(sorted(kept)))}."
-        impact = ("<div class='impact'><h3>Economic Impact</h3>"
-                  f"<table class='ledger'><tbody>{''.join(rows)}</tbody></table>"
-                  f"<p class='note'>{note}</p></div>")
-
+        today = ledger("Today's Spend", led["today"], "Today", led["today_per_user_monthly"],
+                       led["today_annual"])
+        gone = [r["name"] for r in led["today"] if r["kind"] == "tool" and (r["goes"] or r.get("partly"))]
+        rec = ("<h3>Our Recommendation</h3>"
+               f"<div class='plan'>{E(self._tlabel(s))}</div>"
+               + ("<div class='label'>Replaces</div><div class='chips'>"
+                  + "".join(f"<span class='chip plain'>{E(n)}</span>" for n in gone) + "</div>"
+                  if gone else "<p class='muted'>Replaces no tool this group has.</p>"))
+        future = ledger("Future Spend", led["after"], "With this plan", led["after_per_user_monthly"],
+                        led["after_annual"])
+        d_pm, d_yr = led["delta_per_user_monthly"], led["delta_annual"]
+        word = "costs more" if d_pm > 0 else "saves" if d_pm < 0 else "no change"
+        change = (
+            "<div class='impact'><h3>The Change</h3>"
+            f"<div class='change-figure {'pos' if d_pm < 0 else ''}'>{_chg(d_pm, 2)} "
+            f"<span class='per'>per user per month · {word}</span></div>"
+            f"<p class='note'>{_chg(d_yr, 0)} a year for {s['headcount']:,} people; "
+            f"{_chg(led['delta_horizon'], 0)} over {led['horizon_years']} years at full run rate. "
+            "Each part starts when the contract behind it renews (see Path to Full Run Rate).</p></div>")
         return (f"<section class='page persona'>{head}{self._narrative(s)}"
-                f"<div class='cols'>{today}{plan}</div>"
-                f"{impact}{self._capabilities(pid, g)}</section>")
+                f"{today}{rec}{future}{change}{self._capabilities(pid, g)}</section>")
 
     def _capabilities(self, pid, g) -> str:
         new = (self.new_by_pid.get(pid) or {}).get("outcomes") or []
@@ -624,7 +591,7 @@ class _Context:
         parts = []
         if reason == "licence_unread":
             parts.append(
-                f"<p class='muted'>Capability changes aren't shown for this persona: we couldn't "
+                f"<p class='muted'>Capability changes aren't shown for this group: we couldn't "
                 f"confirm what {E(', '.join(unread))} {_plural(len(unread), 'includes', 'include')}, "
                 f"so we can't say what it gains or gives up. Its cost is counted above.</p>")
         if new:
@@ -652,8 +619,8 @@ class _Context:
         elif reason == "covered_org_wide":
             refs = ", ".join(g.get("org_wide_current_licenses") or [])
             parts.append("<p class='muted'>Nothing new: everything this plan delivers already counts "
-                         f"as delivered today — partly from licences with no persona assigned "
-                         f"({E(refs)}), which count for every persona.</p>")
+                         f"as delivered today — partly from licences with no group assigned "
+                         f"({E(refs)}), which count for every group.</p>")
         if not parts:
             parts.append("<p class='muted'>Nothing new: everything this plan delivers is already "
                          "in place today.</p>")
@@ -668,80 +635,37 @@ class _Context:
                                           ("Value.", "value")) if n.get(key))
         return f"<div class='narrative'>{body}</div>"
 
-    # ---- 5. How we get to the number -------------------------------------------
-    def bridge(self) -> str:
-        """The accounting, in the document's one convention (savings plain, costs in
-        brackets), ending on exactly the headline's run rate: what the plans retire,
-        less what they cost, gives the moves' net change; quick wins no move touches
-        and the unused licences complete the run rate (ENGINE_SPEC 6.8a, 6.11)."""
-        r = self.rollup
-        if not self.in_scope:
+    # ---- 6. Seats outside these groups -------------------------------------------
+    def seats_outside(self) -> str:
+        """Seats beyond the people in the groups (D32), each with the answer given in
+        the GUI — reported, never asked (views.seats_outside)."""
+        rows = self.views.get("seats_outside") or []
+        if not rows:
             return ""
-        # One column per persona while it fits (up to three); beyond that the total
-        # only — each persona's page carries its own itemised impact.
-        cols = self.in_scope if 2 <= len(self.in_scope) <= 3 else []
-        groups = {g["key"]: g for g in self.views["bridge"]}
-
-        def cells(values, total, cls=""):
-            if values is None:                       # a total-only row
-                values = [None] * len(cols)
-            return ("".join(f"<td class='num'>{'' if v is None else _amt(v, cls=False)}</td>"
-                            for v in values)
-                    + f"<td class='num {cls}'>{_amt(total, cls=False)}</td>")
-
-        def group(label, key):
-            # The customer document drops a $0 row (a tool with no covered population).
-            g = groups[key]
-            items = [f for f in g["items"] if f["total"]]
-            if not items:
-                return ""
-            head = (f"<tr class='group'><td>{label}</td>"
-                    + cells([g["by_scenario"][s["scenario_id"]] for s in cols], g["total"]) + "</tr>")
-            return head + "".join(
-                f"<tr class='sub'><td>{E(f['third_party_product_name'])}</td>"
-                + cells([f["by_scenario"][s["scenario_id"]] for s in cols], f["total"]) + "</tr>"
-                for f in items)
-
-        extra = _f(r.get("extra_seats_retired_annual"))
-        delta = _f(r.get("net_tco_delta_annual")) + extra    # the moves alone, cost-positive
-        gap = _f(r.get("quick_win_savings_annual")) - _f(r.get("freed_redundant_today_annual"))
-        unused = _f(self.h.get("overlicensing_annual"))
-        rr = _f(self.h.get("run_rate_annual"))
-        thead = ("<thead><tr><th></th>" + "".join(
-            f"<th class='num'>{E(s['persona_name'])}<div class='muted'>{E(self._tlabel(s))}</div></th>"
-            for s in cols) + "<th class='num'>Total</th></tr></thead>")
-        rows = (
-            "<tr class='group'><td>Current Microsoft licences</td>"
-            + cells([_f(s["current_microsoft_annual"]) for s in cols], r.get("existing_microsoft_annual"))
-            + "</tr>"
-            + group("Tools already covered today", "already_today")
-            + group("Remaining seats the new plans retire", "already_rest")
-            + group("Tools the new plans replace", "replaced")
-            + "<tr class='group'><td>Less: recommended Microsoft plans</td>"
-            + cells([-_f(s["target_spend_annual"]) for s in cols], -_f(r.get("target_microsoft_annual")))
-            + "</tr>"
-            + "<tr class='subtotal'><td>Change from the new plans</td>"
-            + cells([-_f(s["delta_annual"]) for s in cols], -delta) + "</tr>")
-        for x in r.get("extra_seats_retired") or []:
-            rows += (f"<tr><td>Extra {E(x['third_party_product_name'])} seats retired with it "
-                     f"({x['seats']:,} seats beyond these groups)</td>" + cells(None, x["annual"]) + "</tr>")
-        if abs(gap) >= 0.5:
-            rows += ("<tr><td>Tools retirable today that no plan change touches</td>"
-                     + cells(None, gap) + "</tr>")
-        if unused:
-            rows += "<tr><td>Unused licences dropped (③)</td>" + cells(None, unused) + "</tr>"
-        rows += ("<tr class='total'><td>Run rate per year</td>"
-                 + cells(None, rr, "pos" if rr > 0 else "") + "</tr>")
+        what = {
+            "retired": lambda r: f"Extra seats: they go with the tool. Saves {_usd0(r['retired_annual'])} a year.",
+            "waiting": lambda r: ("Extra seats: they go once every group that has it moves off it. Not every "
+                                  f"group does, so they stay for now: {_usd0(r['annual'])} a year, unchanged."),
+            "kept": lambda r: (f"Held by people outside these groups: they stay. {_usd0(r['annual'])} a year, "
+                               "unchanged."),
+            "assumed_kept": lambda r: (f"Not yet confirmed, so counted as staying: {_usd0(r['annual'])} a "
+                                       "year, unchanged."),
+            "carried_forward": lambda r: (f"Not part of any group: carried forward at today's cost, "
+                                          f"{_usd0(r['annual'])} a year, unchanged."),
+        }
+        body = "".join(
+            f"<tr><td><b>{E(r['name'])}</b></td><td class='num'>{r['seats']:,}</td>"
+            f"<td class='num'>{r['people']:,}</td><td class='num'>{r['extra_seats']:,}</td>"
+            f"<td>{E(what[r['state']](r))}</td></tr>" for r in rows)
         return (
-            "<section class='page'><div class='eyebrow'>The Accounting</div>"
-            "<h1>Spend Bridge</h1>"
-            "<p class='lede'>What the recommended plans retire, less what they cost, gives the "
-            "change per year"
-            + (", persona by persona" if cols else "")
-            + f". It ends on the run rate behind the headline: {_amt(rr, cls=False)} a year. "
-            "Savings are shown plain, costs in brackets.</p>"
-            f"<table class='bridge'>{thead}<tbody>{rows}</tbody></table></section>"
-        )
+            "<section class='block keep'><div class='eyebrow'>Beyond the Groups</div>"
+            "<h2>Seats Outside These Groups</h2>"
+            "<p class='lede'>Some tools and licences cover more seats than the people in the groups "
+            "that have them. Those seats are priced the same per user but sit outside every group's "
+            "figures; this is what happens to each.</p>"
+            "<table class='data'><thead><tr><th>Tool or licence</th><th class='num'>Seats</th>"
+            "<th class='num'>In these groups</th><th class='num'>Beyond</th><th>What happens</th>"
+            f"</tr></thead><tbody>{body}</tbody></table></section>")
 
     # ---- 6. Third-party tools --------------------------------------------------
     def sections(self) -> str:
@@ -799,101 +723,7 @@ class _Context:
             f"plans are in their own section)</span></td><td></td><td class='num'><b>{_amt(-_f(v['change_annual']))}</b></td></tr>"
             "</tfoot></table></section>")
 
-    def third_party(self) -> str:
-        if not self.dispositions:
-            return ""
-        r = self.rollup
-        qw_by_pid = {q["third_party_product_id"]: _f(q["credited_annual"])
-                     for q in r.get("quick_wins") or []}
-        today_total = sum(_f(d["effective_annual_cost"]) for d in self.dispositions)
-        now = sum(qw_by_pid.get(d["third_party_product_id"], 0.0) for d in self.dispositions)
-        reduced_left = sum(_f(d["residual_annual_cost"]) for d in self.dispositions
-                           if d["disposition"] == "PartiallyReduced")
-        kept = sum(_f(d["residual_annual_cost"]) for d in self.dispositions
-                   if d["disposition"] not in ("PartiallyReduced",))
-        # What the new plans retire: the move's own credit on tools already
-        # partly covered, plus tools only the plans cover (ENGINE_SPEC 6.8a).
-        by_move = sum(_f(f.get("move_unlocked_annual")) if f.get("already_covered")
-                      else _f(f.get("credited_annual"))
-                      for f in r.get("freed_third_party") or [])
-        extra = _f(r.get("extra_seats_retired_annual"))
-        segs = [("now", "Retired at renewal — already covered", now),
-                ("move", "Retired by the new plans", by_move),
-                ("move", "Extra seats retired with their tools", extra),
-                ("reduced", "Remains on reduced tools", reduced_left),
-                ("kept", "Kept as is", kept)]
-        # Every amount is priced per user (D32), so today is what the parts add up
-        # to; it differs from the invoices only where Review flags a seat count.
-        today_total = sum(v for _, _, v in segs)
-        bar = "".join(
-            f"<td class='seg {k}' style='width:{v / today_total * 100:.2f}%'></td>"
-            for k, _, v in segs if v > 0) if today_total else ""
-        legend = "".join(
-            f"<div class='legend-item'><span class='swatch {k}'></span><div><b>{_usd0(v)}</b>"
-            f" <span class='muted'>{_pct(v / today_total) if today_total else ''}</span>"
-            f"<div class='muted small'>{E(label)}</div></div></div>"
-            for k, label, v in segs if v > 0)
-
-        by_id = {d["third_party_product_id"]: d for d in self.dispositions}
-
-        def row(d):
-            label, cls = ACTION.get(d["disposition"], (d["disposition"], "keep"))
-            unset = not d["covered_count"]
-            retired = "—" if unset else f"{d['displaced_users']:,}"
-            kept_n = "—" if unset else f"{d['residual_count']:,}"
-            basis = (f"Managed service · {_pct(d['tooling_pct'])} software share"
-                     if d["is_managed"] else "Direct licence")
-            note = "Users not set — seats and savings can't be counted" if unset else ""
-            if d["third_party_product_id"].startswith("managed-share:"):
-                # The managed part of the tool above (G14), shown under it.
-                return (f"<tr><td style='padding-left:16px'>↳ managed part<div class='muted small'>"
-                        "Replaced only by a managed security service</div></td>"
-                        f"<td><span class='tag {cls}'>{label}</span></td>"
-                        f"<td class='num'>{retired}</td><td class='num'>{kept_n}</td>"
-                        f"<td class='num'>{_usd0(d['effective_annual_cost'])}</td>"
-                        f"<td class='num'>{_usd0(d['residual_annual_cost'])}</td></tr>")
-            return (f"<tr><td><b>{E(d['third_party_product_name'])}</b><div class='muted small'>{basis}"
-                    + (f" · {note}" if note else "") + "</div></td>"
-                    f"<td><span class='tag {cls}'>{label}</span></td>"
-                    f"<td class='num'>{retired}</td><td class='num'>{kept_n}</td>"
-                    f"<td class='num'>{_usd0(d['effective_annual_cost'])}</td>"
-                    f"<td class='num'>{_usd0(d['residual_annual_cost'])}</td></tr>")
-
-        renew = {x["third_party_product_name"]: x.get("renewal_date")
-                 for x in r.get("eliminated_renewal_cycles") or []}
-        retired = r.get("fully_eliminated_tools") or []
-        retired_html = ""
-        if retired:
-            retired_html = ("<h3>Retired Completely</h3><ul class='retired'>" + "".join(
-                f"<li><b>{E(t)}</b>"
-                + (f" <span class='muted'>— renews {_date(renew[t])}; switch it off then</span>"
-                   if renew.get(t) else "") + "</li>" for t in retired) + "</ul>")
-        return (
-            f"<section class='block flow{' keep' if len(self.dispositions) <= 8 else ''}'>"
-            "<div class='eyebrow'>Disposition</div>"
-            "<h1>Third-Party Tools</h1>"
-            f"<p class='lede'>Today these tools cost <b>{_usd0(today_total)}</b> a year in the "
-            f"counted scope. After the move, <b>{_usd0(r.get('residual_third_party_cost_annual'))}</b> "
-            "a year remains (reduced seats plus tools kept as they are).</p>"
-            f"<div class='stack-block'><table class='stack'><tr>{bar}</tr></table>"
-            f"<div class='legend'>{legend}</div></div>"
-            "<table class='data'><thead><tr><th>Tool</th><th>Action</th><th class='num'>Seats retired</th>"
-            "<th class='num'>Seats kept</th><th class='num'>Today / yr</th><th class='num'>Remains / yr</th>"
-            f"</tr></thead><tbody>{''.join(row(by_id[t]) for t in self.views.get('dispositions_shown') or [] if t in by_id)}</tbody></table>"
-            f"{retired_html}</section>"
-        )
-
     # ---- What each persona holds, as the interpreter reads it ---------------------
-    def today_of(self, pid: str):
-        """A persona's Microsoft licence names and the tools it holds today (tagged
-        to it, or Org-wide), leaving out tools with no cost, users or uses."""
-        raw_lines = {l.id: l for l in self.interp.raw.licence_lines}
-        refs = {raw_lines[l.id].sku_reference for l in self.interp.lines_for(pid)
-                if raw_lines[l.id].sku_reference}
-        tools = [self.products[t.id] for t in self.interp.tools_for(pid)
-                 if t.id not in self.left_out_tools and t.id in self.products]
-        return refs, tools
-
     def licence_prices(self, licence_id: str) -> tuple[float, float]:
         """(effective, list) price per seat per year — the interpreter's."""
         il = self.interp.licence(licence_id)
@@ -939,10 +769,18 @@ class _Context:
         for d in managed:
             notes.append(f"<b>{E(d['third_party_product_name'])}</b> is bought as a managed service; "
                          f"{_pct(d['tooling_pct'])} of its price is counted as replaceable software.")
-        no_dates = sorted({i["label"] for i in self.items if i.get("date_missing")})
+        # One entry per contract, not per timed item: the tool, the licence, or the
+        # Microsoft agreement whose missing date times the amount.
+        lic_names = {l.id: l.sku_reference for l in eng.current_licenses}
+        no_dates = sorted({
+            self.products[i["third_party_product_id"]].name
+            if i.get("third_party_product_id") in self.products
+            else lic_names.get(i.get("license_id")) or "the Microsoft agreement"
+            for i in self.items if i.get("date_missing")})
         if no_dates:
             notes.append("<b>No renewal date given</b>, so treated as month-to-month and counted from "
-                         "today: " + E("; ".join(no_dates)) + ".")
+                         "today: " + E(", ".join(no_dates)) + ". The spreadsheet export times each "
+                         "amount item by item.")
         in_scope_pids = {s["persona_id"] for s in self.in_scope}
         unread: dict[str, list[str]] = {}
         for g in self.gaps:
@@ -951,11 +789,11 @@ class _Context:
                     unread.setdefault(u["sku_reference"], []).append(g["persona_name"])
         if unread:
             notes.append("<b>We couldn't confirm what these licences include</b>, so the capability "
-                         "changes of the personas holding them are left out (their cost is counted): "
+                         "changes of the groups holding them are left out (their cost is counted): "
                          + E("; ".join(f"{k} ({', '.join(v)})" for k, v in unread.items())) + ".")
         out_personas = [s["persona_name"] for s in self.scenarios if not s.get("in_scope")]
         if out_personas:
-            notes.append("<b>Personas not included in the totals:</b> " + E(", ".join(out_personas)) + ".")
+            notes.append("<b>Groups not included in the totals:</b> " + E(", ".join(out_personas)) + ".")
         out_lic = [f"{l.sku_reference or 'a licence'} ({l.quantity_assigned or l.quantity_purchased or 0})"
                    for l in eng.current_licenses if l.out_of_scope]
         if out_lic:
@@ -979,24 +817,6 @@ class _Context:
                              f"<tr><td>{E(u['sku_reference'] or '—')}</td><td class='num'>{u['unused_seats']:,}</td>"
                              f"<td class='num'>{_usd0(u['annual_value'])}</td><td>{answer.get(u.get('answer'), '')}</td></tr>"
                              for u in unused) + "</tbody></table>")
-
-        if self.items:
-            kind = {"quick_win": "duplicate tool, at its renewal", "tool_credit": "tool, at its renewal",
-                    "microsoft_increase": "Microsoft increase, from the first tool only the plan retires",
-                    "microsoft_reduction": "Microsoft reduction, at the Microsoft renewal",
-                    "unused_seats": "unused licences, at the Microsoft renewal"}
-            parts.append(
-                f"<h3>Run-Rate Timing</h3><table class='data timing'><thead><tr><th>Item</th>"
-                "<th>Starts</th><th class='num'>Months counted</th><th class='num'>Per year</th>"
-                f"<th class='num'>Within {self.months} months</th></tr></thead><tbody>"
-                + "".join(
-                    f"<tr><td>{E(i['label'])}<div class='muted small'>{kind.get(i['kind'], '')}</div></td>"
-                    f"<td>{'no date — from today' if i.get('date_missing') else _date(i.get('timed_by')) or '—'}</td>"
-                    f"<td class='num'>{i['months_counted']}</td><td class='num'>{_amt(i['annual_amount'], cls=False)}</td>"
-                    f"<td class='num'>{_amt(i['amount'], cls=False)}</td></tr>" for i in self.items)
-                + f"<tr class='total'><td>Total</td><td></td><td></td>"
-                f"<td class='num'>{_amt(self.h.get('run_rate_annual'), cls=False)}</td>"
-                f"<td class='num'>{_amt(self.h.get('amount'), cls=False)}</td></tr></tbody></table>")
 
         method = "".join(f"<div class='method-item'><h4>{E(_title(m['title']))}</h4><p>{E(m['body'])}</p></div>"
                          for m in help_text.method())
@@ -1192,6 +1012,10 @@ th.num{text-align:right}
 .plan{font-size:15pt;font-weight:700;color:var(--primary);margin:.02in 0}
 .impact{background:var(--soft);border-radius:6px;padding:.08in .18in .1in;margin:.12in 0;break-inside:avoid}
 .impact h3{margin-top:.04in}
+.persona table.data.compact th.num,.persona table.data.compact td.num{width:1.3in}
+.change-figure{font-size:18pt;font-weight:700;margin:.02in 0 .04in}
+.ledger.recon{margin:.12in 0 .04in}
+.ledger tr.total td{font-weight:700;border-top:2px solid var(--line);border-bottom:none}
 table.ledger{width:100%%;border-collapse:collapse;font-size:9.5pt}
 table.ledger td{padding:.035in 0;border-bottom:1px solid var(--line)}
 table.ledger tr.sub td{color:var(--muted);font-size:8.5pt;padding-left:.18in}

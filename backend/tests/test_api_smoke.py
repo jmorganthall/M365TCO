@@ -214,7 +214,11 @@ def test_quick_wins_surface_in_readout(client):
     assert result["rollup"]["quick_win_savings_annual"] == 45000.0
 
     html_body = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "<h2>Quick Wins</h2>" in html_body and "Okta" in html_body
+    # The tool is in the inventory, and with no plan for KW the quick win shows in
+    # how the bottom line adds up (GUIDED_PLAN phase 15: no quick-wins page).
+    assert "<h1>Your Third-Party Tools</h1>" in html_body and "<b>Okta</b>" in html_body
+    assert ("<tr><td>Tools your current licences already cover, for groups with no change</td>"
+            "<td class='num'><span class='pos'>saves $45,000</span></td></tr>") in html_body
 
 
 def test_readout_delta_sign_and_color_convention(client):
