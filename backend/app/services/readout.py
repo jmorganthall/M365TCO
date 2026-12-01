@@ -745,10 +745,9 @@ class _Context:
         notes = []
         term = {"P1Y": "1-year term", "P1M": "monthly term", "P3Y": "3-year term"}
         st = eng.effective_settings
-        notes.append(f"<b>Pricing basis for the recommended plans:</b> {E(_segment_label(st['default_segment']))} · "
+        notes.append(f"<b>Plan prices:</b> {E(_segment_label(st['default_segment']))} · "
                      f"{E(term.get(st['default_term_duration'], st['default_term_duration']))} · "
-                     f"{E(st['default_billing_plan'])} billing — the catalog price unless a "
-                     "negotiated price is entered.")
+                     f"{E(st['default_billing_plan'])} billing; list unless negotiated.")
         persona_name = {p.id: p.name for p in eng.personas}
         tlabels = {s["persona_id"]: self._tlabel(s) for s in self.scenarios}
         # The plans' net and list prices are the interpreter's (what the engine costs).
@@ -758,16 +757,14 @@ class _Context:
             + (f" ({_pct(_f(sc.pct_off_list))} below list)" if _f(sc.composed_list_annual) else "")
             for sc in self.interp.scenarios if sc.price_source == "override"]
         if negotiated:
-            notes.append("<b>Negotiated prices on the recommended plans:</b> " + "; ".join(negotiated) + ".")
+            notes.append("<b>Negotiated plan prices:</b> " + "; ".join(negotiated) + ".")
         managed = [d for d in self.dispositions if d["is_managed"]]
-        for d in managed:
-            notes.append(f"<b>{E(d['third_party_product_name'])}</b> is bought as a managed service; "
-                         f"{_pct(d['tooling_pct'])} of its price is counted as replaceable software.")
+        if managed:
+            notes.append("<b>Managed services, software share Microsoft can replace:</b> " + E(", ".join(
+                f"{d['third_party_product_name']} {_pct(d['tooling_pct'])}" for d in managed)) + ".")
         no_dates = self.no_date_contracts()
         if no_dates:
-            notes.append("<b>No renewal date given</b>, so treated as month-to-month and counted from "
-                         "today: " + E(", ".join(no_dates)) + ". The spreadsheet export times each "
-                         "amount item by item.")
+            notes.append("<b>No renewal date, counted from today:</b> " + E(", ".join(no_dates)) + ".")
         in_scope_pids = {s["persona_id"] for s in self.in_scope}
         unread: dict[str, list[str]] = {}
         for g in self.gaps:
@@ -775,8 +772,7 @@ class _Context:
                 for u in g.get("unmapped_current_licenses") or []:
                     unread.setdefault(u["sku_reference"], []).append(g["persona_name"])
         if unread:
-            notes.append("<b>We couldn't confirm what these licences include</b>, so the capability "
-                         "changes of the groups holding them are left out (their cost is counted): "
+            notes.append("<b>Contents unconfirmed, cost counted, capabilities not shown:</b> "
                          + E("; ".join(f"{k} ({', '.join(v)})" for k, v in unread.items())) + ".")
         out_personas = [s["persona_name"] for s in self.scenarios if not s.get("in_scope")]
         if out_personas:
@@ -784,7 +780,7 @@ class _Context:
         out_lic = [f"{l.sku_reference or 'a licence'} ({l.quantity_assigned or l.quantity_purchased or 0})"
                    for l in eng.current_licenses if l.out_of_scope]
         if out_lic:
-            notes.append("<b>Not part of this workshop, and in no figure:</b> " + E("; ".join(out_lic)) + ".")
+            notes.append("<b>Not in this review or any figure:</b> " + E("; ".join(out_lic)) + ".")
         soft = {"ListPrice": "list price assumed", "Estimate": "estimate",
                 "AISuggestedUnconfirmed": "suggested, not yet confirmed"}
         soft_inputs = ([(p.name, "persona", p.source_tag) for p in eng.personas if p.source_tag in soft]
@@ -805,7 +801,7 @@ class _Context:
                              f"<td class='num'>{_usd0(u['annual_value'])}</td><td>{answer.get(u.get('answer'), '')}</td></tr>"
                              for u in unused) + "</tbody></table>")
 
-        method = "".join(f"<div class='method-item'><h4>{E(_title(m['title']))}</h4><p>{E(m['body'])}</p></div>"
+        method = "".join(f"<p class='method-item'><b>{E(m['title'])}.</b> {E(m['body'])}</p>"
                          for m in help_text.method())
         return (
             "<section class='page'><div class='eyebrow'>The Basis</div>"
@@ -831,23 +827,18 @@ class _Context:
                 "annual uplift) toward assessment, design, implementation and migration work. "
                 "Indicative only, to be scoped with the Microsoft account team.</li>")
         steps = (
-            "<li><b>Validate.</b> Confirm licence counts, third-party invoices and the contract "
-            f"end {_plural(n_retire, 'date', 'dates')} for the "
-            f"{(_count(n_retire) + ' ') if n_retire > 1 else ''}{_plural(n_retire, 'tool')} to retire, "
-            "so every assumption here becomes an invoiced figure.</li>"
-            "<li><b>Sequence.</b> Time each retirement to its renewal, as the path to full run rate "
-            "already does, and supply any missing renewal dates.</li>"
+            "<li><b>Validate.</b> Confirm licence counts, invoices and end dates for the "
+            f"{(_count(n_retire) + ' ') if n_retire > 1 else ''}{_plural(n_retire, 'tool')} to retire.</li>"
+            "<li><b>Sequence.</b> Retire each tool at its renewal; fill in missing dates.</li>"
             + fund +
-            "<li><b>Decide.</b> A 30-day validation sprint turns this readout into an "
-            "invoice-verified, phased business case.</li>")
+            "<li><b>Decide.</b> A 30-day validation sprint makes this an invoice-verified business case.</li>")
         closing = (f"<div class='closing'>{self.brand['closing_block']}</div>"
                    if self.brand["closing_block"] else "")
         return (
             "<section class='block next'><div class='eyebrow'>Recommended</div>"
             f"<h1>Next Steps</h1><ol class='steps'>{steps}</ol>"
-            "<p class='note'>Savings are before one-time migration cost, and moving workloads "
-            "(chat, device management, identity) is a change-management event, not just a licence "
-            f"swap — both are scoped in the follow-on.</p>{closing}</section>"
+            "<p class='note'>Running licence costs only; implementation is scoped separately.</p>"
+            f"{closing}</section>"
         )
 
     # ---- Running footer (every printed page; the end of the page on screen) -----
@@ -1047,7 +1038,7 @@ ul.retired{margin:.04in 0;padding-left:.2in}
 ul.notes{padding-left:.18in;margin:.1in 0}
 ul.notes li{margin:.05in 0}
 .method-item{break-inside:avoid}
-.method p{font-size:9pt;color:var(--ink)}
+.method p{font-size:9pt;color:var(--ink);margin:.03in 0}
 
 /* Next steps */
 ol.steps{padding-left:.22in}

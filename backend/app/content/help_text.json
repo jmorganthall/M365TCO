@@ -231,43 +231,43 @@
   "method": [
     {
       "title": "What we compared",
-      "body": "For each group of people, what one person costs per month today, their Microsoft licences plus every tool they have, compared with what they cost on the recommended plan. Licensing costs only: migration, services and operational savings are not included."
+      "body": "What one person in each group costs per month today, against the recommended plan. Running licence costs only."
     },
     {
       "title": "Cost per user",
-      "body": "Everyone in a group is treated as holding the same licences and tools. Every Microsoft licence and every tool has one price per user: a licence's price per seat, a tool's cost divided by its seats. A group costs that price times its people, today and after the move, so a seat count that doesn't match the groups never moves a group's figures. Where a tool or licence has fewer seats than the people given it, the groups' cost is above the invoice; we flag it so the seat count can be corrected."
-    },
-    {
-      "title": "Tools your licences already cover",
-      "body": "Where your current Microsoft licences already do everything a tool does, that tool can go at its renewal without changing any licence. It is counted in each group's figures like any other tool the plan retires; it only decides when that saving can start."
+      "body": "Every licence and tool has one price per user: its cost ÷ its seats. A group costs that price × its people."
     },
     {
       "title": "What a move retires",
-      "body": "Moving a group to its recommended plan retires each tool whose every use the plan covers: that group's share of the tool goes. For a managed service, only the software share can be replaced by Microsoft; the managed part stays unless one of our managed services replaces it."
+      "body": "A tool goes for a group only when its plan covers every outcome the tool delivers."
+    },
+    {
+      "title": "Managed services",
+      "body": "Microsoft can replace only a managed service's software share; the managed part stays unless our managed service replaces it."
     },
     {
       "title": "Seats outside the groups",
-      "body": "Seats beyond the people in the groups are priced at the same price per user and kept out of every group's figures. They go only where you told us they are just extra and every group that has the tool moves off it; otherwise they stay at today's cost."
+      "body": "Priced the same per user, in no group's figures. They go only if you said they're extra and every group moves off the tool."
     },
     {
-      "title": "Over-licensing",
-      "body": "Seats you pay for but haven't assigned are counted as a saving only where you confirmed they aren't needed. Seats kept on purpose are noted and not counted."
+      "title": "Unused licences",
+      "body": "Counted only where you confirmed they aren't needed."
     },
     {
       "title": "Timing",
-      "body": "The headline is the full run rate over the period modelled: what you save each year once every contract has renewed, times the years modelled. Below it, the ramp counts each saving from the renewal that allows it, to the end of the period modelled. A tool stops at its renewal. A Microsoft increase starts when the first tool that only the new plan can retire renews, or straight away if there is none. A Microsoft reduction waits for your Microsoft renewal. Where no renewal date was given, we treat the contract as month-to-month with no lock-in, so it counts from today; these are marked."
+      "body": "Each saving starts at the renewal that allows it; with no date given, from today."
     },
     {
       "title": "New capabilities",
-      "body": "A capability is shown as new only when the recommended plan delivers it and you confirmed that nothing delivers it today."
+      "body": "Shown only when the plan delivers it and you confirmed nothing does today."
     },
     {
       "title": "Prices",
-      "body": "Microsoft list prices are used unless you told us what you pay. Prices that were assumed are listed under Assumptions & Sources."
+      "body": "Microsoft list prices unless you told us what you pay."
     },
     {
       "title": "What is left out",
-      "body": "Anything we couldn't confirm in the workshop — a tool without a cost or users, an unanswered question — is left out of the numbers rather than estimated. Where we couldn't tell what a Microsoft licence includes, its cost is counted but its persona's capability changes are left out."
+      "body": "Anything not confirmed in the workshop is left out, never estimated."
     }
   ]
 }

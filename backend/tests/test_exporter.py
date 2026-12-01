@@ -30,7 +30,7 @@ def test_readout_minimal_omits_internal_and_inapplicable_sections(client):
     # Sections that don't apply are omitted (not shown as "None").
     assert "Your Third-Party Tools" not in html      # no third-party tools
     assert "Seats Outside These Groups" not in html  # no seat mismatches
-    assert "bought as a managed service" not in html  # no managed tools
+    assert "Managed services, software share" not in html  # no managed tools
     assert ">None<" not in html
     # Gone from the customer document (GUIDED_PLAN phase 15): the quick-wins page,
     # the spend bridge and the item-by-item tables (now in the spreadsheet).
@@ -71,7 +71,7 @@ def test_readout_conditionals_show_when_managed_and_eliminated(client):
     inventory = html.split("<h1>Your Third-Party Tools</h1>")[1].split("</section>")[0]
     assert "<b>Okta</b>" in inventory and "<td class='num'>$41.67</td>" in inventory
     assert "includes the managed service, $20.83" in inventory
-    assert "bought as a managed service; 50% of its price" in html  # the tool's own split
+    assert "software share Microsoft can replace:</b> Okta 50%" in html  # the tool's own split
     # The group's page: SSO moves from Okta to E3; Okta's managed part stays, and
     # says why in a few words.
     page = html.split("<h1>KW</h1>")[1].split("</section>")[0]
