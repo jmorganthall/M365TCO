@@ -102,10 +102,11 @@ def test_the_pdf_says_capability_changes_are_left_out_never_already_in_place(cli
     pdf = client.post(f"/api/engagements/{eid}/customer-report.pdf").content
     text = " ".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
     text = " ".join(text.split())
-    assert f"we couldn't confirm what {UNKNOWN} includes" in text
+    # The group page says nothing it can't stand behind: no "nothing new", no
+    # data-gap note; the gap is named once, in the assumptions.
+    assert f"we couldn't confirm what {UNKNOWN} includes" not in text
     assert "already in place today" not in text
-    assert f"capability changes of the groups holding them are left out (their cost is counted): " \
-           f"{UNKNOWN} (Contractors)" in text
+    assert f"Contents unconfirmed, cost counted, capabilities not shown: {UNKNOWN} (Contractors)" in text
 
 
 # ---- The answers ---------------------------------------------------------------

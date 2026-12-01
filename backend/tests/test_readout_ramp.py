@@ -30,9 +30,7 @@ def test_cost_year_grows_left_of_zero_and_savings_right():
     assert (c2, c3, cf) == ("pos", "pos", "pos") and l3 == lf == zero
     assert w1 > w2 and w3 > w1 and wf > w3                # one scale, by amount
     assert zero + wf <= 100.0001 and l1 >= 0
-    assert "class='zero'" in html and "costs more than it saves" in html
-    # The run rate over the whole period closes the table: 3 years × $160,389.
-    assert "36 months × full run rate</th><td></td><td class='num'><b><span class='pos'>$481,167" in html
+    assert "class='zero'" in html
 
 
 def test_all_savings_start_at_the_left_edge_with_no_zero_line():
@@ -40,4 +38,9 @@ def test_all_savings_start_at_the_left_edge_with_no_zero_line():
     bars = _bars(html)
     assert all(c == "pos" and left == 0 for c, left, _ in bars)
     assert bars[-1][2] == 100
-    assert "class='zero'" not in html and "costs more than it saves" not in html
+    assert "class='zero'" not in html
+
+
+def test_a_flat_ramp_is_left_out():
+    """Every year at the full run rate says nothing the waterfall doesn't."""
+    assert _ramp([(50000, 50000), (50000, 100000)], 50000) == ""

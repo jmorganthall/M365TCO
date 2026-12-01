@@ -191,7 +191,7 @@ def test_customer_pdf_group_page_matches_the_result(client):
     led = client.post(f"/api/engagements/{eid}/compute").json()
     led = client.get(f"/api/engagements/{eid}/result").json()["views"]["persona_ledgers"][kw["id"]]
     assert f"Today ${led['today_per_user_monthly']:,.2f} ${led['today_annual']:,.0f}" in text
-    assert f"With this plan ${led['after_per_user_monthly']:,.2f} ${led['after_annual']:,.0f}" in text
+    assert f"With the plan ${led['after_per_user_monthly']:,.2f} ${led['after_annual']:,.0f}" in text
     assert abs((led["after_annual"] - led["today_annual"]) - led["delta_annual"]) <= 1
     d = led["delta_per_user_monthly"]
     assert f"{'+' if d > 0 else '−'}${abs(d):,.2f} per user per month" in text

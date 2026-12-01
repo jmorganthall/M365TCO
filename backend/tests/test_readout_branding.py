@@ -123,13 +123,13 @@ def test_group_page_lines_add_up_to_its_totals(client):
                           r"<td class='num'>\$([\d,]+)</td>", block).group(1)
         return [int(v.replace(",", "")) for v in rows], int(total.replace(",", ""))
 
-    today_rows, today = side("Today's Spend")
-    after_rows, after = side("Future Spend")
+    today_rows, today = side("Today")
+    after_rows, after = side("With the Plan")
     assert len(today_rows) == 5 and abs(sum(today_rows) - today) <= len(today_rows)
     assert abs(sum(after_rows) - after) <= len(after_rows)
     # The EDR tool's 50 seats beyond Staff are in no group: shown, unanswered, kept.
-    seats = html.split("<h2>Seats Outside These Groups</h2>")[1].split("</section>")[0]
-    assert "EDR Tool" in seats and "Not yet confirmed, so counted as staying" in seats
+    seats = html.split("<h2>Where Seats and People Differ</h2>")[1].split("</section>")[0]
+    assert "EDR Tool" in seats and "50 extra seats, not confirmed: counted as staying" in seats
 
 
 def test_engagement_brand_colours_are_retired(client):
@@ -153,8 +153,7 @@ def test_bottom_line_adds_up_to_the_headline_run_rate(client):
         "target_unit_price_annual": 684, "in_scope": True})
     rr = client.post(f"/api/engagements/{eid}/compute").json()["rollup"]["headline"]["run_rate_annual"]
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    recon = html.split("<table class='ledger recon'>")[1].split("</table>")[0]
-    want = (f"<span class='pos'>saves ${rr:,.0f}</span>" if rr > 0 else f"costs ${-rr:,.0f} more")
-    assert ("<tr class='total'><td>Each year at full run rate</td>"
-            f"<td class='num'>{want}</td></tr>") in recon
-    assert "Unused licences you confirmed aren&#x27;t needed" in recon
+    waterfall = html.split("<table class='ledger waterfall'>")[1].split("</table>")[0]
+    want = (f"<span class='pos'>−${rr:,.0f}</span>" if rr > 0 else f"<span>+${-rr:,.0f}</span>")
+    assert f"<tr class='total'><td>Each year</td><td class='num'><b>{want}</b></td></tr>" in waterfall
+    assert "Unused licences dropped" in waterfall

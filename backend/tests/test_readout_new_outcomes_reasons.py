@@ -42,9 +42,9 @@ def test_in_scope_persona_with_nothing_new_is_still_listed_with_a_reason(client)
     assert result["dropped_capability"] == []
 
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "<h3>Capability Changes</h3>" in html    # the section survives
-    assert "Knowledge Workers" in html
-    assert "Nothing new" in html
+    # The customer PDF only claims what was confirmed: nothing new is no section.
+    assert "<h1>Knowledge Workers</h1>" in html
+    assert "Nothing new" not in html and "Gains" not in html
 
 
 def test_unmapped_target_is_reported_as_a_data_gap_not_a_capability_wipe(client):
@@ -60,8 +60,8 @@ def test_unmapped_target_is_reported_as_a_data_gap_not_a_capability_wipe(client)
     # No phantom drop, and no Capability trade-offs section built on one.
     assert result["dropped_capability"] == []
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "isn't mapped in this review" in html
-    assert "No longer included" not in html
+    assert "isn't mapped in this review" not in html    # the team's gap, not the customer's
+    assert "Gives up" not in html
 
     gaps = client.get(f"/api/engagements/{eid}/coverage-gaps").json()
     gap = next(g for g in gaps["personas"] if g["persona_id"] == pid)
@@ -83,7 +83,7 @@ def test_untagged_current_licensing_is_named_as_the_reason(client):
     assert "Microsoft 365 E5" in entry["empty_reason_text"]
 
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "licences with no group assigned" in html
+    assert "licences with no group assigned" not in html   # Review tells the team
 
     gaps = client.get(f"/api/engagements/{eid}/coverage-gaps").json()
     gap = next(g for g in gaps["personas"] if g["persona_id"] == pid)

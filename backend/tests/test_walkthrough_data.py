@@ -170,13 +170,13 @@ def test_readouts_show_how_the_headline_is_timed(client):
         "sku_reference": "E3", "quantity_purchased": 110, "quantity_assigned": 100,
         "unit_price_paid_annual": 240, "unused_seats_answer": "NotNeeded"})
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "Path to Full Run Rate" in html
-    assert "Year 1" in html and "Full run rate" in html
+    # Every year is the run rate (no dates), so the ramp is one line, not a chart.
+    assert "Full run rate from day one" in html and "As Contracts Renew" not in html
+    assert "Unused licences dropped" in html
     assert "Unused Licences" in html and "not needed — counted as over-licensing" in html
     # No Microsoft renewal date given: month-to-month, counted from today — said
     # once in the assumptions; the item-by-item timing is in the spreadsheet.
-    assert ("<b>No renewal date given</b>, so treated as month-to-month and counted from "
-            "today: E3.") in html
+    assert "<b>No renewal date, counted from today:</b> E3." in html
     wb = load_workbook(io.BytesIO(client.get(f"/api/engagements/{eid}/readout.xlsx").content))
     timing = list(wb["Headline timing"].iter_rows(values_only=True))
     assert timing[1][0] == "overlicensing" and timing[1][4] == "yes"
@@ -239,7 +239,7 @@ def test_an_out_of_scope_licence_is_in_no_number(client):
     assert any(c["code"] == "license_out_of_scope" and "Visio Plan 2" in c["message"] for c in checks)
     assert not any("Visio" in c["message"] for c in checks if c["code"] != "license_out_of_scope")
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "Not part of this workshop, and in no figure:</b> Visio Plan 2 (40)" in html
+    assert "Not in this review or any figure:</b> Visio Plan 2 (40)" in html
     wb = load_workbook(io.BytesIO(client.get(f"/api/engagements/{eid}/readout.xlsx").content))
     rows = list(wb["Current licensing"].iter_rows(values_only=True))
     assert rows[0][-1] == "Out of scope (in no number)"
@@ -265,6 +265,6 @@ def test_the_pdf_leads_with_the_run_rate_and_names_out_of_scope_licences(client)
     pdf = client.post(f"/api/engagements/{eid}/customer-report.pdf").content
     text = " ".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
     text = " ".join(text.split())
-    assert "$25,200 a year once every contract has renewed" in text   # 100 × (684 − 432)
-    assert "Path to Full Run Rate" in text and "Full run rate" in text
-    assert "Not part of this workshop, and in no figure: Teams Rooms Pro (4)" in text
+    assert "$25,200 a year" in text                                   # 100 × (684 − 432)
+    assert "As Contracts Renew" in text and "Full run rate" in text
+    assert "Not in this review or any figure: Teams Rooms Pro (4)" in text
