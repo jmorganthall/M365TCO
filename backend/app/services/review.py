@@ -133,6 +133,10 @@ def review(db: Session, engagement_id: str) -> dict:
             check(f.code, f.step,
                   f"Set aside as out of scope for this workshop: {', '.join(x['names'])}. "
                   f"They are in no number; the PDF lists them.", "info")
+        elif f.code == "tool_comparison_unanswered":
+            check(f.code, f.step,
+                  f"{x['name']} has no uses ticked. Is it comparable (tick its uses), with no Microsoft "
+                  f"equivalent, or out of scope? Until answered it is counted and never replaced.")
         elif f.code == "tool_incomplete":
             check(f.code, f.step,
                   f"{x['name']} has {', '.join(x['missing'])}, so it is left out of the numbers.")

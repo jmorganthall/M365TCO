@@ -134,6 +134,7 @@ def load_raw(db: Session, engagement_id: str) -> RawEngagement:
             renewal_date=tp.renewal_date.isoformat() if tp.renewal_date else None,
             extra_seats_answer=tp.extra_seats_answer,
             contract_id=tp.contract_id,
+            comparison=tp.comparison,
         ))
 
     scenarios = tuple(

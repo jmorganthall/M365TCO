@@ -235,7 +235,7 @@ def duplicate_engagement(engagement_id: str, db: Session = Depends(get_db)):
             cost_period=tp.cost_period, covered_count_override=tp.covered_count_override,
             renewal_date=tp.renewal_date,
             is_managed=tp.is_managed, tooling_pct=tp.tooling_pct, source_tag=tp.source_tag,
-            extra_seats_answer=tp.extra_seats_answer,
+            extra_seats_answer=tp.extra_seats_answer, comparison=tp.comparison,
             contract_id=contract_map.get(tp.contract_id) if tp.contract_id else None,
         )
         for pid in tp.persona_ids:

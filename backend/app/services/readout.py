@@ -469,7 +469,8 @@ class _Context:
         from tco_engine.interpret import MANAGED_PREFIX
 
         by_id = {t.id: t for t in self.interp.tools}
-        tools = [t for t in self.interp.tools if not t.managed_share_of]
+        # Out of scope (D33) is in no figure: named once in the appendix instead.
+        tools = [t for t in self.interp.tools if not t.managed_share_of and t.comparison != "OutOfScope"]
         if not tools:
             return ""
         names = {p.id: p.name for p in self.eng.personas}
@@ -487,11 +488,13 @@ class _Context:
             if share:
                 note = f" · includes the managed service, {_usd2(_f(share.cost_per_person) / 12)}"
             if t.id in self.left_out_tools:
-                note += " · left out of the numbers: its cost, users or uses are missing"
+                note += " · left out: no cost or users"
+            does = ("No Microsoft equivalent" if t.comparison == "NoMicrosoftEquivalent"
+                    else ", ".join(uses) or "Uses not confirmed")
             return (annual, f"<tr><td><b>{E(t.name)}</b><div class='muted small'>{E(held)}{note}</div></td>"
                     f"<td class='num'>{t.people_covered:,}</td>"
                     f"<td class='num'>{_usd2(_f(per_user) / 12)}</td>"
-                    f"<td>{E(', '.join(uses)) or '—'}</td></tr>")
+                    f"<td>{E(does)}</td></tr>")
 
         body = "".join(r for _, r in sorted((row(t) for t in tools), key=lambda x: -_f(x[0])))
         return (
@@ -560,10 +563,16 @@ class _Context:
         names = lambda ids: ", ".join(_short(self.outcome_name.get(o, o)) for o in ids)
 
         def why(r):
+            if r.get("no_equivalent"):
+                return "stays: no Microsoft equivalent"
             if r.get("managed_only"):
                 return "stays: only a managed service replaces it"
+            if r.get("in_no_plan"):
+                return "stays: no Microsoft 365 plan includes it"
             if r.get("missing_outcome_ids"):
                 return f"stays: {names(r['missing_outcome_ids'])} not in the plan"
+            if r.get("unanswered"):
+                return "stays: uses not confirmed"
             return ""
 
         def ledger(title, rows, total_label, total_pm, total_yr):
@@ -779,6 +788,7 @@ class _Context:
             notes.append("<b>Groups not included in the totals:</b> " + E(", ".join(out_personas)) + ".")
         out_lic = [f"{l.sku_reference or 'a licence'} ({l.quantity_assigned or l.quantity_purchased or 0})"
                    for l in eng.current_licenses if l.out_of_scope]
+        out_lic += [t.name for t in eng.third_party_products if t.comparison == "OutOfScope"]
         if out_lic:
             notes.append("<b>Not in this review or any figure:</b> " + E("; ".join(out_lic)) + ".")
         soft = {"ListPrice": "list price assumed", "Estimate": "estimate",

@@ -100,6 +100,9 @@ class RawTool:
     extra_seats_answer: Optional[str] = None
     # The vendor contract this tool is a cost line of (G12), or None.
     contract_id: Optional[str] = None
+    # How it is compared (TARGET_SCHEMA D33): "ByOutcome" | "NoMicrosoftEquivalent" |
+    # "OutOfScope" | None (not answered, read ByOutcome).
+    comparison: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -288,6 +291,7 @@ class ITool:
     extra_seats_answer: Optional[str] = None   # the customer's answer, as entered
     contract_id: Optional[str] = None          # a cost line of this contract (G12)
     managed_share_of: Optional[str] = None     # the managed share of this managed tool (G14)
+    comparison: Optional[str] = None           # the customer's answer, as entered (D33)
     renewal_date: Optional[str] = None         # its own, else its contract's
 
 
@@ -599,6 +603,8 @@ def _expand_contracts(raw: RawEngagement) -> tuple[RawEngagement, tuple[IContrac
 
 
 MANAGED_PREFIX = "managed-share:"
+NO_EQUIVALENT = "NoMicrosoftEquivalent"   # D33: counted, never retired
+OUT_OF_SCOPE = "OutOfScope"               # D33: in no figure
 
 
 def _expand_managed(raw: RawEngagement) -> RawEngagement:
@@ -633,6 +639,7 @@ def _expand_managed(raw: RawEngagement) -> RawEngagement:
 def interpret(raw: RawEngagement) -> Interpreted:
     raw, contracts = _expand_contracts(raw)
     raw = _expand_managed(raw)
+
     everyone = tuple(p.id for p in raw.personas)
     known = set(everyone)
     headcount = {p.id: p.headcount for p in raw.personas}
@@ -688,12 +695,17 @@ def interpret(raw: RawEngagement) -> Interpreted:
         extra = max(covered - held, 0)
         # Extra seats the customer hasn't said are just extra stay on the tool.
         standing = 0 if t.extra_seats_answer == "ExtraSeats" else extra
+        # D33: out of scope is in no figure and delivers nothing (as an out-of-scope
+        # licence line, D23); it stays known so it can be shown and answered.
+        out = t.comparison == OUT_OF_SCOPE
+        if out:
+            standing = extra = 0
         tools.append(ITool(
             id=t.id, name=t.name, annual_cost=annual, tooling_pct=tooling,
             tooling_source=tooling_source, effective_annual_cost=effective,
             people_covered=covered, covered_source=covered_source,
             cost_per_person=per_person, applies_to=applies, assumed=assumed,
-            delivered_outcome_ids=raw.tool_coverage.get(t.id, frozenset()),
+            delivered_outcome_ids=frozenset() if out else raw.tool_coverage.get(t.id, frozenset()),
             personas_headcount=sum(headcount[p] for p in tagged),
             people_held=held, stated_seats=t.covered_count_override,
             standing_seats=standing, standing_annual=per_person * Decimal(standing),
@@ -701,9 +713,12 @@ def interpret(raw: RawEngagement) -> Interpreted:
             extra_seats_answer=t.extra_seats_answer,
             contract_id=t.contract_id, renewal_date=t.renewal_date,
             managed_share_of=t.id[len(MANAGED_PREFIX):] if t.id.startswith(MANAGED_PREFIX) else None,
+            comparison=t.comparison,
         ))
         # Definition 7 (ENGINE_SPEC 6.0a, D32): a persona's share is the price per
         # user × its headcount. Extra seats beyond the people are nobody's share.
+        if out:
+            continue
         for pid in applies:
             tool_shares[(t.id, pid)] = per_person * Decimal(headcount.get(pid, 0))
 
@@ -955,6 +970,8 @@ def _findings(raw, lines, tools, scenarios, tables, seat_caps, contracts=(), quo
     for t in tools:
         if t.managed_share_of:          # mirrors its tool; the tool's findings cover it
             continue
+        if t.comparison == OUT_OF_SCOPE:   # D33: in no figure, nothing to check
+            continue
         rt = raw_tools[t.id]
         missing = []
         # A contract line may be $0 until its share is typed: the contract's
@@ -969,8 +986,12 @@ def _findings(raw, lines, tools, scenarios, tables, seat_caps, contracts=(), quo
         if not t.people_covered:
             # Given only to groups with no people yet: say which, so the fix is clear.
             missing.append(f"no people in {', '.join(names[p] for p in tagged)}" if tagged else "no users")
-        if not t.delivered_outcome_ids:
-            missing.append("no uses ticked")
+        # D33: no uses ticked is a question, not missing data — comparable (tick its
+        # uses), no Microsoft equivalent, or out of scope. Until answered it is
+        # counted and never retired.
+        if not t.delivered_outcome_ids and t.comparison != NO_EQUIVALENT:
+            f.append(IFinding("tool_comparison_unanswered", "tools", tool_id=t.id,
+                              facts={"name": t.name or "A tool"}))
         if missing:
             f.append(IFinding("tool_incomplete", "tools", tool_id=t.id,
                               facts={"name": t.name or "A tool", "missing": missing}))
@@ -1151,12 +1172,15 @@ def _outcome_tables(raw: RawEngagement, lines: list[ILicenseLine], tools: list[I
         ms_today = set(by_ms)
         retired: set[str] = set()
         for t in my_tools:
-            covers = plan is not None and covers_tool(t.delivered_outcome_ids, plan.covered_outcome_ids)
+            # D33: a tool with no Microsoft equivalent is never retired.
+            comparable = t.comparison != NO_EQUIVALENT
+            covers = (comparable and plan is not None
+                      and covers_tool(t.delivered_outcome_ids, plan.covered_outcome_ids))
             if covers:
                 retired.add(t.id)
             retirements.append(IToolRetirement(
                 persona_id=p.id, tool_id=t.id, retired=covers,
-                quick_win=covers_tool(t.delivered_outcome_ids, ms_today)))
+                quick_win=comparable and covers_tool(t.delivered_outcome_ids, ms_today)))
         if plan is None:
             # No plan: the persona keeps what it has today.
             for o in sorted(needed | delivered):
@@ -1238,12 +1262,16 @@ def to_engine(i: Interpreted) -> Engagement:
 
     tools = []
     for it in i.tools:
+        if it.comparison == OUT_OF_SCOPE:    # D33: in no figure
+            continue
         rt = raw_tools[it.id]
         tools.append(ThirdPartyProduct(
             id=it.id, name=it.name, annual_cost=it.annual_cost,
             covered_count=it.people_covered, is_managed=rt.is_managed,
             tooling_pct=it.tooling_pct, renewal_date=rt.renewal_date,
-            delivered_outcome_ids=it.delivered_outcome_ids,
+            # D33: no Microsoft equivalent → nothing for a plan to displace.
+            delivered_outcome_ids=(frozenset() if it.comparison == NO_EQUIVALENT
+                                   else it.delivered_outcome_ids),
             persona_ids=frozenset(rt.persona_ids),
             extra_seats_go=rt.extra_seats_answer == "ExtraSeats",
         ))

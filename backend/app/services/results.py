@@ -308,6 +308,8 @@ def persona_ledgers(i, result: dict) -> dict:
         all_out = sc.covered_outcome_ids if sc is not None else frozenset()
         svcs = list(rs.services) if rs is not None else []
         moved: dict[str, dict] = {}     # outcome id → who delivers it today and after
+        # Outcomes some Microsoft plan delivers, so a reason can say "no plan includes it".
+        any_plan = set().union(*i.raw.microsoft_coverage.values()) if i.raw.microsoft_coverage else set()
 
         def move(outcomes, tool_name, by_microsoft):
             for o in outcomes:
@@ -352,7 +354,12 @@ def persona_ledgers(i, result: dict) -> dict:
                 missing = sorted(set(t.delivered_outcome_ids) - set(all_out)) if not sw_goes else []
                 after.append({"kind": "tool", "tool_id": t.id, "name": name, "annual": q2(stay),
                               "per_user_monthly": pm(stay), "goes": False,
-                              "missing_outcome_ids": missing, "managed_only": sw_goes})
+                              "missing_outcome_ids": missing, "managed_only": sw_goes,
+                              # D33: the customer said there is nothing to compare;
+                              # or no Microsoft plan at all delivers what it does.
+                              "no_equivalent": t.comparison == "NoMicrosoftEquivalent",
+                              "in_no_plan": bool(missing) and not (set(missing) & any_plan),
+                              "unanswered": not t.delivered_outcome_ids and t.comparison is None})
         services = Decimal(str(s.get("target_services_annual") or 0))
         plan = Decimal(str(s["target_spend_annual"])) - services
         after.insert(0, {"kind": "plan", "name": plan_label,

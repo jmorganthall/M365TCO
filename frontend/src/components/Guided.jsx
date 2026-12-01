@@ -712,6 +712,20 @@ function PriceTool({ base, tool, n, of, interp, personas, outcomes, call, onGo }
       {it && <p className="muted">Counted: {money(it.effective_annual_cost, 'yr')} · {money(it.cost_per_person, 'mo')} per person
         {share && <> (the software share), plus {money(share.effective_annual_cost, 'yr')} for the managed part</>}</p>}
       {missing && <div className="src warn">Left out of the numbers until it has: {missing.join(', ')}.</div>}
+      {(uses.length === 0 || tool.comparison) && (
+        <div className="guide-block" style={{ marginTop: '1rem' }}>
+          <div className="guide-block-title">How is {tool.name} compared?</div>
+          <div className="muted guide-desc">{uses.length === 0
+            ? 'No uses are ticked yet. Some tools have nothing to compare in Microsoft 365.'
+            : 'Changes how this tool is counted.'}</div>
+          <div className="guide-chips">
+            {COMPARISONS.map(([value, label]) => (
+              <button key={value} className={tool.comparison === value ? '' : 'ghost'}
+                onClick={() => patch({ comparison: tool.comparison === value ? null : value })}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
       {ownUses > 1 && (
         <div className="guide-block" style={{ marginTop: '1rem' }}>
           <div className="guide-block-title">Can that be broken down?</div>
@@ -725,6 +739,14 @@ function PriceTool({ base, tool, n, of, interp, personas, outcomes, call, onGo }
     </Ask>
   )
 }
+
+// How a tool is compared (TARGET_SCHEMA D33). Clicking the chosen answer again
+// clears it (not answered = by outcome).
+export const COMPARISONS = [
+  ['ByOutcome', 'Comparable: tick its uses'],
+  ['NoMicrosoftEquivalent', 'No Microsoft equivalent'],
+  ['OutOfScope', 'Out of scope'],
+]
 
 function PriceContract({ base, contract, n, of, tools, interp, outcomes, call }) {
   const ic = (interp.data?.contracts || []).find((c) => c.id === contract.id)
