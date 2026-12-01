@@ -455,6 +455,7 @@ class ThirdPartyIn(BaseModel):
     is_managed: bool = False
     tooling_pct: Optional[Decimal] = None
     extra_seats_answer: Optional[Literal["ExtraSeats", "PeopleWhoStay"]] = None
+    comparison: Optional[Literal["ByOutcome", "NoMicrosoftEquivalent", "OutOfScope"]] = None
     contract_id: Optional[str] = None
     source_tag: str = "CustomerStated"
     # Personas this product applies to (many-to-many tags).
@@ -489,6 +490,7 @@ class ThirdPartyOut(ORMModel):
     is_managed: bool
     tooling_pct: Optional[Decimal]  # as entered; NULL = inherit the engagement default
     extra_seats_answer: Optional[str] = None
+    comparison: Optional[str] = None
     contract_id: Optional[str] = None
     source_tag: str
     persona_ids: list[str]

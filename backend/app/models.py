@@ -47,6 +47,9 @@ UNUSED_SEATS_ANSWERS = ("Intended", "NotNeeded")
 # The customer's answer about a tool's seats beyond the personas who hold it
 # (GUIDED_PLAN G4, ENGINE_SPEC 6.0a).
 EXTRA_SEATS_ANSWERS = ("ExtraSeats", "PeopleWhoStay")
+# How a tool is compared (TARGET_SCHEMA D33): by its outcomes, it has no Microsoft
+# equivalent (counted, never retired), or it is out of scope (in no figure).
+TOOL_COMPARISONS = ("ByOutcome", "NoMicrosoftEquivalent", "OutOfScope")
 # The kinds of service the practice sells (GUIDED_PLAN G13): each has its own
 # result section. Generic types only; the services' names are runtime data.
 PRACTICE_SERVICE_KINDS = ("ManagedSecurity", "Calling", "Other")
@@ -667,11 +670,16 @@ class ThirdPartyProduct(Base):
     # default (TARGET_SCHEMA §4.5); code never writes the resolved value here.
     tooling_pct: Mapped[float | None] = mapped_column(Numeric(6, 4), nullable=True)
     # When the tool covers more seats than the personas who hold it (GUIDED_PLAN G4):
-    # "ExtraSeats" = not needed, the cost spreads over the personas; "PeopleWhoStay"
-    # = people outside the personas who stay on the tool. NULL = not answered, read
-    # as PeopleWhoStay (ENGINE_SPEC 6.0a).
+    # "ExtraSeats" = not needed, they go with the tool once every persona moves off
+    # it; "PeopleWhoStay" = people outside the personas who stay on the tool. NULL =
+    # not answered, read as PeopleWhoStay (ENGINE_SPEC 6.0a, D32).
     extra_seats_answer: Mapped[str | None] = mapped_column(
         SAEnum(*EXTRA_SEATS_ANSWERS, name="extra_seats_answer"), nullable=True
+    )
+    # How the tool is compared (D33). NULL = not answered, read ByOutcome; a tool
+    # with no uses ticked is asked in Review.
+    comparison: Mapped[str | None] = mapped_column(
+        SAEnum(*TOOL_COMPARISONS, name="tool_comparison"), nullable=True
     )
     # A cost line of a vendor contract (GUIDED_PLAN G12): NULL = a standalone tool.
     # A line without its own renewal date renews with its contract.

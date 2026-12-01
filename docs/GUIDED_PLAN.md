@@ -147,8 +147,8 @@ Each phase is one pull request to `main`, with its tests.
 | 14 | The interpreter and engine priced per user; the extra-seats line in the result, the bridge and the headline (G26). Microsoft lines' extra seats stay carried forward until phase 10 adds their `seats_answer` | done |
 | 15 | The customer PDF rebuilt per user per month (below) | done |
 | 16 | The customer PDF as a Minto pyramid, fewest words (below) | done |
-| 17 | How a tool is compared: this contract change (G27, D33) | in review |
-| 18 | The comparison answer: field, interpreter, Review, GUI and PDF (G27) | planned |
+| 17 | How a tool is compared: this contract change (G27, D33) | done |
+| 18 | The comparison answer: field, interpreter, Review, GUI and PDF (G27) | done |
 
 **Phase 15, the customer PDF.** It reports answers and asks nothing. It opens on the
 headline and one table of every group: people, today, future and change per user per

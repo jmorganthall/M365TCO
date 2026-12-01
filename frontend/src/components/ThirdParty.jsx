@@ -107,6 +107,17 @@ function ProductRow({ t, it, share: interp_share, missing, meta, personas, money
                   placeholder={String(t.persona_covered_count ?? 0)}
                   onCommit={(n) => update(t.id, { covered_count_override: n })} />
                 <small className="src">Blank = the headcount of the personas who have it.</small></div>
+              <div><label>Compared <Help k="tools.comparison" /></label>
+                <select value={t.comparison || ''}
+                  onChange={(e) => update(t.id, { comparison: e.target.value || null })}>
+                  <option value="">Not answered (by its uses)</option>
+                  <option value="ByOutcome">By its uses</option>
+                  <option value="NoMicrosoftEquivalent">No Microsoft equivalent</option>
+                  <option value="OutOfScope">Out of scope</option>
+                </select>
+                <small className="src">{t.comparison === 'NoMicrosoftEquivalent'
+                  ? 'Counted per user today and after; never replaced.'
+                  : t.comparison === 'OutOfScope' ? 'In no figure.' : 'Replaced when a plan covers every use.'}</small></div>
               {it && it.extra_seats > 0 && (
                 <div><label>The other {it.extra_seats.toLocaleString()} seats <Help k="tools.extra_seats" /></label>
                   <select value={t.extra_seats_answer || ''}

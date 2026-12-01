@@ -780,6 +780,7 @@ def _tool_out(row: models.ThirdPartyProduct, interp) -> dict:
         "renewal_date": row.renewal_date, "is_managed": row.is_managed,
         "tooling_pct": row.tooling_pct, "source_tag": row.source_tag,
         "extra_seats_answer": row.extra_seats_answer, "contract_id": row.contract_id,
+        "comparison": row.comparison,
         "persona_ids": row.persona_ids,
         "annual_cost": it.annual_cost, "covered_count": it.people_covered,
         "persona_covered_count": it.personas_headcount,
@@ -874,7 +875,7 @@ def break_down_tool(engagement_id: str, tp_id: str, db: Session = Depends(get_db
             vendor=tool.vendor, raw_cost=0, cost_period=tool.cost_period,
             covered_count_override=tool.covered_count_override, is_managed=tool.is_managed,
             tooling_pct=tool.tooling_pct, extra_seats_answer=tool.extra_seats_answer,
-            contract_id=contract.id, source_tag=tool.source_tag)
+            comparison=tool.comparison, contract_id=contract.id, source_tag=tool.source_tag)
         _set_tp_persona_tags(line, tool.persona_ids)
         db.add(line)
         db.flush()

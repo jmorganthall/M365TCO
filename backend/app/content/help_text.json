@@ -226,6 +226,10 @@
     "licences.unknown": {
       "ask": "What does this licence include?",
       "why": "We don't recognise this licence yet, so we can't tell what it gives you today. Its cost still counts, but until we know what it includes we leave out anything the personas that hold it would gain or give up — a capability can't be called new, or lost, without knowing what you have."
+    },
+    "tools.comparison": {
+      "ask": "Can Microsoft 365 be compared with this tool at all?",
+      "why": "By its uses: replaced when a plan covers every use. No Microsoft equivalent: counted per user today and after, never replaced. Out of scope: in no figure (not modern work or security)."
     }
   },
   "method": [
