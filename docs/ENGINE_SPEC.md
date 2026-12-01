@@ -82,6 +82,11 @@ share(line, p)  = price_per_user × headcount(p) for p in applies_to            
                   are in no share: they are the extra-seats line of 6.0a.)
 
 # Tool
+comparison      = OutOfScope            → not a tool at all here: in no figure (D33)
+                | NoMicrosoftEquivalent → delivered_outcome_ids = ∅ for the engine, so no
+                                          plan displaces it and it is no quick win; its
+                                          shares count today and after (D33)
+                | ByOutcome or NULL     → as below
 annual_cost     = raw_cost × 12 if cost_period = Monthly, else raw_cost
 tooling_pct     = the tool's own value, else the engagement default          (source)
 effective_cost  = 6.5 below
