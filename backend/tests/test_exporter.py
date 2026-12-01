@@ -39,7 +39,7 @@ def test_readout_minimal_omits_internal_and_inapplicable_sections(client):
     # The customer-facing core: the bottom line with every group per user, and
     # the group's own page.
     assert "<h1>The Bottom Line</h1>" in html
-    assert "Every Group, per User per Month" in html
+    assert "<h2>Per User, per Month</h2>" in html
     assert "<h1>Knowledge Worker</h1>" in html
 
 
@@ -72,10 +72,13 @@ def test_readout_conditionals_show_when_managed_and_eliminated(client):
     assert "<b>Okta</b>" in inventory and "<td class='num'>$41.67</td>" in inventory
     assert "includes the managed service, $20.83" in inventory
     assert "bought as a managed service; 50% of its price" in html  # the tool's own split
-    # The group's page: Okta is replaced, partly — the managed part stays.
+    # The group's page: SSO moves from Okta to E3; Okta's managed part stays, and
+    # says why in a few words.
     page = html.split("<h1>KW</h1>")[1].split("</section>")[0]
-    assert "partly replaced: the managed service stays" in page
-    assert "Okta: the managed service" in page
+    assert "<th>Moves to Microsoft 365 E3</th><th>From</th>" in page
+    assert "<tr><td>Identity Provider &amp; SSO</td><td>Okta</td></tr>" in page
+    assert ("Okta: the managed service <span class='muted small'>· stays: only a managed "
+            "service replaces it</span>") in page
 
     # The math from the web pulls into the readout: the group's change per year is
     # the /compute delta (+ costs more, − saves).
@@ -125,27 +128,29 @@ def test_readout_shows_every_group_per_user(client):
     # Sales +40k/yr (60k target − 20k freed Okta), Engineering +10k. With new
     # capabilities confirmed, the headline leads with what the investment buys.
     # 50,000 a year added × 3 years = 150,000 over the horizon at full run rate.
-    assert "<div class='hero-figure added'>$150,000</div>" in html
-    assert "investment over 36 months at full run rate, gaining" in html
-    # Okta renews at the workshop, so the ramp lands the full run rate every year.
-    assert "Within the first 36 months, $150,000 is added" in html
+    assert "<div class='hero-figure added'>$50,000<span class='per'> a year</span></div>" in html
+    # The governing sentence: what the customer does, and what it is worth.
+    assert "Retire $30,000 of tools for $80,000 more on Microsoft:" in html
+    assert "$150,000 over 36 months at full run rate" in html
+    # Every year is the run rate, so the ramp is left out.
+    assert "As Contracts Renew" not in html
     # Every group, per user per month: Sales today $16.67 (Okta, $200 a user a
-    # year), $50.00 on E5, +$33.33; Engineering $16.67 → $33.33, +$16.67.
-    table = html.split("Every Group, per User per Month")[1].split("</table>")[0]
+    # year), $50.00 on E5, +$33.33; Engineering $16.67 → $33.33, +$16.66 (after − today, as shown).
+    table = html.split("<h2>Per User, per Month</h2>")[1].split("</table>")[0]
     assert ("<td class='num'>100</td><td class='num'>$16.67</td><td class='num'>$50.00</td>"
             "<td class='num'><b><span>+$33.33</span></b></td>") in table
     assert ("<td class='num'>50</td><td class='num'>$16.67</td><td class='num'>$33.33</td>"
-            "<td class='num'><b><span>+$16.67</span></b></td>") in table
+            "<td class='num'><b><span>+$16.66</span></b></td>") in table
     # The Sales page: today Okta $16.67 a user; the plan $50.00; the change +$33.33.
     sales = html.split("<h1>Sales</h1>")[1].split("</section>")[0]
     assert "<tr><td>Okta</td><td class='num'>$16.67</td>" in sales
     assert "<tr><td>Microsoft 365 E5</td><td class='num'>$50.00</td>" in sales
-    assert "+$33.33</span> <span class='per'>per user per month · costs more" in sales
+    assert "+$33.33</span> <span class='per'>per user per month · <span>+$40,000</span> a year" in sales
     # New capabilities: the targets cover far more than Okta (identity-sso)
     # delivers today, so each persona's page lists its newly-lit capabilities.
     sales_page = html.split("<h1>Sales</h1>")[1].split("<section")[0]
     eng_page = html.split("<h1>Engineering</h1>")[1].split("<section")[0]
-    assert "New capabilities" in sales_page and "New capabilities" in eng_page
+    assert "Gains" in sales_page and "Gains" in eng_page
     # Each capability is a chip, with the outcome's description as hover text.
     assert "class='chip new'" in html
     # The engagement OWNS its outcome copy: editing a description in the GUI
@@ -159,7 +164,7 @@ def test_readout_shows_every_group_per_user(client):
     # Okta's outcome is delivered today, so it is NOT listed as new.
     outcomes = {o["seed_key"]: o["name"]
                 for o in client.get(f"/api/engagements/{eid}/outcomes").json()}
-    new_section = sales_page.split("New capabilities")[1].split("</div></div>")[0]
+    new_section = sales_page.split("Gains")[1].split("</div></div>")[0]
     assert outcomes["identity-sso"] not in new_section
 
 

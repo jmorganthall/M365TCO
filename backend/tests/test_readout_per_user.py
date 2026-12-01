@@ -68,15 +68,43 @@ def test_the_groups_change_adds_up_to_the_run_rate(client):
     assert parts["unused_annual"] == 5064.0
 
 
-def test_seats_outside_the_groups_report_each_answer(client):
+def test_seat_differences_report_each_answer_and_the_gap_to_what_is_bought(client):
     eid, _, _, ids = _setup(client)
-    rows = {r["id"]: r for r in client.get(f"/api/engagements/{eid}/result").json()["views"]["seats_outside"]}
+    v = client.get(f"/api/engagements/{eid}/result").json()["views"]["seat_differences"]
+    rows = {r["id"]: r for r in v["rows"]}
     assert rows[ids["Okta"]]["state"] == "retired" and rows[ids["Okta"]]["retired_annual"] == 10400.0
-    assert rows[ids["Awareness"]]["state"] == "kept" and rows[ids["Awareness"]]["annual"] == 4600.0
+    assert rows[ids["Awareness"]]["state"] == "kept" and rows[ids["Awareness"]]["extra_annual"] == 4600.0
     licence = next(r for r in rows.values() if r["kind"] == "licence")
     assert (licence["name"], licence["extra_seats"], licence["state"]) == ("Office 365 F3", 20, "carried_forward")
-    # Fewer seats than people (Duo) is not here: it is priced per user and flagged in Review.
-    assert ids["Duo"] not in rows
+    # Duo: 100 seats for 900 people, each priced at $36 a user: $28,800 above the
+    # $3,600 bought — the only gap, since extra seats are priced the same per user.
+    duo = rows[ids["Duo"]]
+    assert duo["state"] == "short" and duo["difference_annual"] == 28800.0
+    assert v["difference_annual"] == 28800.0
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    section = html.split("<h2>Seats Outside These Groups</h2>")[1].split("</section>")[0]
-    assert "Extra seats: they go with the tool. Saves $10,400 a year." in section
+    section = html.split("<h2>Where Seats and People Differ</h2>")[1].split("</section>")[0]
+    assert "200 extra seats go with it: saves $10,400" in section
+    assert "These figures are $28,800 a year above what you buy" in section
+
+
+def test_why_a_tool_stays_and_what_moves(client):
+    eid, office, field, ids = _setup(client)
+    led = client.get(f"/api/engagements/{eid}/result").json()["views"]["persona_ledgers"]
+    # Office on E3: awareness training stays, because E3 has no security awareness.
+    office_after = {r["name"]: r for r in led[office["id"]]["after"]}
+    awareness = office_after["Awareness"]
+    assert awareness["missing_outcome_ids"] and not awareness["managed_only"]
+    # Field on F3: the device service's software goes; its managed part stays for
+    # want of a managed service, and SSO moves from Okta to F3.
+    field_after = {r["name"]: r for r in led[field["id"]]["after"]}
+    assert field_after["Device service: the managed service"]["managed_only"] is True
+    moved = {m["today"][0]: m["after"] for m in led[field["id"]]["moved"]}
+    assert moved["Okta"] == ["Microsoft 365 F3"]
+
+
+def test_the_waterfall_adds_up(client):
+    eid, *_ = _setup(client)
+    p = client.get(f"/api/engagements/{eid}/result").json()["views"]["run_rate_parts"]
+    after = p["today_annual"] - p["tools_retired_annual"] + p["microsoft_change_annual"] + p["services_added_annual"]
+    assert abs(after - p["after_annual"]) <= 0.01
+    assert abs(p["today_annual"] - p["after_annual"] - p["groups_annual"]) <= 0.01

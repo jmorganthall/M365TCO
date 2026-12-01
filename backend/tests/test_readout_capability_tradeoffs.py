@@ -38,7 +38,7 @@ def test_compute_result_exposes_dropped_capability(client):
 def test_html_readout_shows_capability_tradeoffs_and_headline_caveat(client):
     eid, _ = _ems_drop_engagement(client, "Reconcile HTML Co")
     html = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "No longer included" in html    # on the persona's page
+    assert "Gives up (confirm not needed)" in html    # on the group's page
     assert "MFA &amp; Conditional Access" in html  # html-escaped
     assert "Mobile Device &amp; App Management (MDM/MAM)" in html
     # The headline caveat ties the number to the trade-off, so it isn't read alone.

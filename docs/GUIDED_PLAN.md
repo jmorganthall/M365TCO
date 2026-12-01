@@ -145,6 +145,7 @@ Each phase is one pull request to `main`, with its tests.
 | 13 | A price per user, never a spread: this contract change (G26, D32) | in review |
 | 14 | The interpreter and engine priced per user; the extra-seats line in the result, the bridge and the headline (G26). Microsoft lines' extra seats stay carried forward until phase 10 adds their `seats_answer` | done |
 | 15 | The customer PDF rebuilt per user per month (below) | done |
+| 16 | The customer PDF as a Minto pyramid, fewest words (below) | done |
 
 **Phase 15, the customer PDF.** It reports answers and asks nothing. It opens on the
 headline and one table of every group: people, today, future and change per user per
@@ -158,7 +159,25 @@ replaces), *future spend* (the plan, any practice service, and the tools that st
 per user per month), and *the change*, with any new capabilities
 (`views.persona_ledgers`; a managed tool is one row, unless only its managed part
 stays). Seats outside the groups follow as their own short section, stating each
-answer (`views.seats_outside`). The "already covered by your
+answer (`views.seats_outside`, replaced in phase 16).
+
+**Phase 16, the PDF as a pyramid.** Fewest words that still let a reader follow
+the numbers. Page 2 states the answer in one sentence ("Retire $X of tools for $Y
+more on Microsoft: Z% less than today"), proves it with a waterfall (today → tools
+retired → Microsoft → with the plans → changes outside the groups → each year,
+`views.run_rate_parts`), then every group per user per month; the ramp shows only
+when renewals stagger it. Each group page: today, the recommendation with what moves
+to it (outcome and the tool it leaves; `persona_ledgers.moved`), the plan with each
+remaining tool's reason in a few words (an outcome the plan doesn't cover, or a
+managed part only a managed service replaces), and the change on one line.
+Capabilities show only what the customer confirmed (gains) or gives up; data gaps
+stay with the team in Review. One table, *Where seats and people differ*, reports
+every seat mismatch with its answer and how far the figures sit from what is bought
+(`views.seat_differences`), acknowledging the per-user method's difference from
+the invoices. The change per user is after − today as shown, so the columns subtract.
+One-time implementation cost is deliberately out of this document: the engagement
+compares running cost by outcome and group; implementation is a separate
+conversation. The "already covered by your
 licences" split leaves the headline: it only times when a saving can start. Long
 detail tables (each timed item, each tool's disposition) move to the spreadsheet
 export.

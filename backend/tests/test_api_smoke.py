@@ -217,8 +217,8 @@ def test_quick_wins_surface_in_readout(client):
     # The tool is in the inventory, and with no plan for KW the quick win shows in
     # how the bottom line adds up (GUIDED_PLAN phase 15: no quick-wins page).
     assert "<h1>Your Third-Party Tools</h1>" in html_body and "<b>Okta</b>" in html_body
-    assert ("<tr><td>Tools your current licences already cover, for groups with no change</td>"
-            "<td class='num'><span class='pos'>saves $45,000</span></td></tr>") in html_body
+    assert ("<tr class=''><td>Duplicate tools, groups with no plan</td>"
+            "<td class='num'><span class='pos'>−$45,000</span></td></tr>") in html_body
 
 
 def test_readout_delta_sign_and_color_convention(client):
@@ -235,16 +235,16 @@ def test_readout_delta_sign_and_color_convention(client):
         "persona_id": kw["id"], "target_sku_reference": "E3", "target_unit_price_annual": 0})
     r = client.post(f"/api/engagements/{eid}/compute").json()
     assert r["rollup"]["net_tco_delta_annual"] == -30000.0  # negative = saving
-    # The headline is the full run rate over the horizon, stated in words,
-    # unsigned and highlighted; the run rate per year sits beside it.
+    # The headline is the run rate per year, unsigned and highlighted, with its
+    # value over the horizon beneath it.
     html_body = client.get(f"/api/engagements/{eid}/readout.html").text
-    assert "<div class='hero-figure saved'>$90,000</div>" in html_body
-    assert "saved over 36 months at full run rate" in html_body
-    assert "<b>$30,000</b> a year once every contract has renewed" in html_body
+    assert "<div class='hero-figure saved'>$30,000<span class='per'> a year</span></div>" in html_body
+    assert "$90,000 over 36 months at full run rate" in html_body
     # The reduction waits for the Microsoft renewal; with none given it is
-    # month-to-month, so all 36 months count (ENGINE_SPEC 6.11) and the readout says so.
-    assert "Within the first 36 months, $90,000 is saved" in html_body
-    assert "One renewal date was not provided, so that amount counts from today." in html_body
+    # month-to-month, so all 36 months count (ENGINE_SPEC 6.11): one line says so
+    # and the flat ramp is left out.
+    assert "Full run rate from day one: no renewal date for one contract." in html_body
+    assert "As Contracts Renew" not in html_body
     # Renewing in a year, the ramp shows 24 of 36 months; the run rate is unchanged.
     workshop = date.fromisoformat(eng["workshop_date"])
     client.patch(f"/api/engagements/{eid}", json={
@@ -252,10 +252,9 @@ def test_readout_delta_sign_and_color_convention(client):
     html_body = client.get(f"/api/engagements/{eid}/readout.html").text
     # The headline is the run rate's value over the horizon — unchanged by timing;
     # the ramp shows what lands within it.
-    assert "<div class='hero-figure saved'>$90,000</div>" in html_body
-    assert "<b>$30,000</b> a year once every contract has renewed" in html_body
-    assert "Within the first 36 months, $60,000 is saved" in html_body
-    assert "full run rate from month 12" in html_body
+    assert "<div class='hero-figure saved'>$30,000<span class='per'> a year</span></div>" in html_body
+    assert "<h2>As Contracts Renew</h2>" in html_body
+    assert "$60,000 to date" in html_body               # 24 of 36 months land
 
     # Cost increase: expensive target.
     eng2 = client.post("/api/engagements", json={"customer_name": "Up Co"}).json()
@@ -269,9 +268,8 @@ def test_readout_delta_sign_and_color_convention(client):
     r2 = client.post(f"/api/engagements/{e2}/compute").json()
     assert r2["rollup"]["net_tco_delta_annual"] == 50000.0  # positive = cost increase
     html2 = client.get(f"/api/engagements/{e2}/readout.html").text
-    assert "<div class='hero-figure added'>$150,000</div>" in html2   # neutral, not red
-    assert "net added cost over 36 months at full run rate" in html2
-    assert "<b>$50,000</b> a year once every contract has renewed" in html2
+    assert "<div class='hero-figure added'>$50,000<span class='per'> a year</span></div>" in html2
+    assert "more than today." in html2                  # neutral words, not red
 
 
 def test_readout_branding_applied_and_sanitized(client):
