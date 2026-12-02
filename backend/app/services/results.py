@@ -721,9 +721,18 @@ def outcome_vendors_view(i, result: dict) -> dict:
         for sv, price in zip(rs.services, sc.service_prices_annual):
             spend_after[sv.name] = spend_after.get(sv.name, zero) + price * hc.get(pid, 0)
     q0 = lambda d: {k: float(v.quantize(Decimal("0.01"))) for k, v in d.items()}
+    # Names that came from a tool's name because no vendor was entered, so the
+    # readout can say so (the team adds the vendor to group a vendor's tools).
+    raw_tools = {t.id: t for t in i.raw.tools}
+    unnamed = set()
+    for t in i.tools:
+        base = raw_tools.get(t.managed_share_of or t.id)
+        if base is not None and not (base.vendor or "").strip():
+            unnamed.add(_vendor_name(i, t.id))
     return {"rows": rows,
             "vendors_today": order(today_n), "vendors_after": order(after_n),
             "outcomes_today": today_n, "outcomes_after": after_n,
             "spend_today": q0({v: spend_today.get(v, zero) for v in today_n}),
             "spend_after": q0({v: spend_after.get(v, zero) for v in after_n}),
+            "vendor_not_entered": sorted(v for v in unnamed if v in today_n or v in after_n),
             "flows": [{"from": a, "to": b, "outcomes": n} for (a, b), n in sorted(flows.items())]}

@@ -138,7 +138,7 @@ def test_outcome_vendors_show_who_delivers_each_outcome_before_and_after(client)
     # the plans, Microsoft first, showing today's Microsoft spend beside it.
     assert page.count("rx='10.0'") == len(v["rows"])            # the outcome pills
     assert "Okta" in page and "/ yr · today $" in page
-    assert page.index(">Microsoft<") < page.index(">Awareness<", page.index(">Microsoft<"))
+    assert page.index(">Microsoft<") < page.index(">Awareness*<", page.index(">Microsoft<"))
     assert "Become" in page.split("</h1>")[0]
 
 
@@ -161,3 +161,14 @@ def test_inventory_says_who_has_a_tool_in_the_fewest_words(client):
         "<h1>Your Third-Party Tools</h1>")[1].split("</section>")[0]
     assert "<b>Most</b><div class='muted small'>All groups except D" in inv
     assert "<b>Few</b><div class='muted small'>A" in inv
+
+
+def test_a_name_from_the_tool_is_marked_vendor_not_entered(client):
+    eid, _, _, ids = _setup(client)
+    client.patch(f"/api/engagements/{eid}/third-party/{ids['Okta']}", json={"vendor": "Okta"})
+    v = client.get(f"/api/engagements/{eid}/result").json()["views"]["outcome_vendors"]
+    assert "Okta" not in v["vendor_not_entered"] and "Duo" in v["vendor_not_entered"]
+    page = client.get(f"/api/engagements/{eid}/readout.html").text.split(
+        "<div class='eyebrow'>Outcomes</div>")[1].split("</section>")[0]
+    assert ">Duo*<" in page and ">Okta<" in page
+    assert "* Tool name: vendor not entered." in page

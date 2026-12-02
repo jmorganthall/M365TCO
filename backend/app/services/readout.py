@@ -480,6 +480,7 @@ class _Context:
         primary, accent = b.get("primary") or "#0f2a44", b.get("accent") or "#1a6fe0"
         grey = "#b8c0cc"
         spend_t, spend_a = v.get("spend_today") or {}, v.get("spend_after") or {}
+        unnamed = set(v.get("vendor_not_entered") or [])
         name = lambda o: self.outcome_name.get(o, o)
         cut = lambda t, n: t if len(t) <= n else t[:n - 1] + "…"
 
@@ -592,9 +593,10 @@ class _Context:
             fill, ink, line = ((primary, "#ffffff", primary) if ms else
                                ("#ffffff", "#9aa3b2", "#d5dbe5") if gone else ("#f3f6fb", "#1b2433", "#d5dbe5"))
             sub = f"{_usd0(amount)} / yr" + (f" · today {_usd0(was)}" if was is not None else "")
+            label = label + ("*" if label in unnamed else "")
             return (f"<rect x='{x}' y='{y}' width='{w}' height='{h}' rx='4' fill='{fill}' stroke='{line}'/>"
                     f"<text x='{x + 8}' y='{y + 13}' font-size='9.5' font-weight='600' fill='{ink}'>"
-                    f"{E(cut(label, 26))}</text>"
+                    f"{E(label if len(label) <= 26 else cut(label.rstrip('*'), 25) + label[len(label.rstrip('*')):])}</text>"
                     f"<text x='{x + 8}' y='{y + 25}' font-size='8.5' fill='{ink}'>{E(sub)}</text>")
         for x in mids:
             y, h = mid_box[x]
@@ -615,7 +617,10 @@ class _Context:
             "<p class='lede'>What moves to Microsoft is at the top; what stays is at the bottom. "
             "Box height is yearly spend.</p>"
             "<div class='flow-heads three'><span>Outcome</span><span>Today</span>"
-            f"<span>With the plans</span></div>{drawing}</section>")
+            f"<span>With the plans</span></div>{drawing}"
+            + ("<p class='note'>* Tool name: vendor not entered.</p>" if unnamed & (set(mids) | set(rights))
+               else "")
+            + "</section>")
 
     # ---- 3. Third-party tool inventory -----------------------------------------
     def tool_inventory(self) -> str:
