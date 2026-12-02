@@ -477,7 +477,7 @@ class _Context:
         flows = v.get("flows") or []
         b = self.brand
         primary, accent = b.get("primary") or "#0f2a44", b.get("accent") or "#1a6fe0"
-        bw, bh, gap, width = 215, 22, 8, 640
+        bw, bh, gap, width = 215, 20, 5, 640
         rx = width - bw
         y = lambda n: n * (bh + gap)
         height = max(len(left), len(right)) * (bh + gap)
@@ -503,9 +503,9 @@ class _Context:
             n = count(name, side)
             label = E(name if len(name) <= 30 else name[:29] + "…")
             return (f"<rect x='{x}' y='{y(k)}' width='{bw}' height='{bh}' rx='4' fill='{fill}' "
-                    f"stroke='{stroke}'/><text x='{x + 8}' y='{y(k) + 15}' font-size='10' fill='{ink}'"
+                    f"stroke='{stroke}'/><text x='{x + 8}' y='{y(k) + 14}' font-size='10' fill='{ink}'"
                     f"{' text-decoration=\"line-through\"' if gone else ''}>{label}</text>"
-                    f"<text x='{x + bw - 8}' y='{y(k) + 15}' font-size='9' fill='{ink}' "
+                    f"<text x='{x + bw - 8}' y='{y(k) + 14}' font-size='9' fill='{ink}' "
                     f"text-anchor='end'>{n}</text>")
         boxes = ("".join(box(0, k, n, "from", gone=n not in ri) for k, n in enumerate(left))
                  + "".join(box(rx, k, n, "to") for k, n in enumerate(right)))
@@ -556,29 +556,50 @@ class _Context:
             annual = t.effective_annual_cost + (share.effective_annual_cost if share else 0)
             outs = set(t.delivered_outcome_ids) | (set(share.delivered_outcome_ids) if share else set())
             uses = sorted(self.outcome_name[o] for o in outs if o in self.outcome_name)
-            held = ("All groups" if t.assumed or set(t.applies_to) >= everyone and len(everyone) > 1
-                    else ", ".join(names.get(p, "") for p in t.applies_to) or "No group")
+            # Who has it, in the fewest words: all, the groups, or all but a few.
+            has = [p for p in names if p in set(t.applies_to)]
+            lacks = [p for p in names if p not in set(t.applies_to)]
+            if t.assumed or (not lacks and len(names) > 1):
+                held = "All groups"
+            elif has and len(lacks) < len(has) and len(names) > 2:
+                held = "All groups except " + ", ".join(names[p] for p in lacks)
+            else:
+                held = ", ".join(names[p] for p in has) or "No group"
             note = ""
+            # A managed tool shows its full price, marked; the footnote says what share
+            # counts as software Microsoft can replace (G14, ENGINE_SPEC 6.5).
+            star = "*" if share else ""
             if share:
-                note = f" · includes the managed service, {_usd2(_f(share.cost_per_person) / 12)}"
+                managed_pcts.add(_pct(t.tooling_pct))
             if t.id in self.left_out_tools:
                 note += " · left out: no cost or users"
             does = ("No Microsoft equivalent" if t.comparison == "NoMicrosoftEquivalent"
                     else ", ".join(uses) or "Uses not confirmed")
             return (annual, f"<tr><td><b>{E(t.name)}</b><div class='muted small'>{E(held)}{note}</div></td>"
                     f"<td class='num'>{t.people_covered:,}</td>"
-                    f"<td class='num'>{_usd2(_f(per_user) / 12)}</td>"
+                    f"<td class='num'>{_usd0(annual)}{star}</td>"
+                    f"<td class='num'>{_usd2(_f(per_user) / 12)}{star}</td>"
                     f"<td>{E(does)}</td></tr>")
 
-        body = "".join(r for _, r in sorted((row(t) for t in tools), key=lambda x: -_f(x[0])))
+        managed_pcts: set[str] = set()
+        rows = sorted((row(t) for t in tools), key=lambda x: -_f(x[0]))
+        body = "".join(r for _, r in rows)
+        total = sum(_f(a) for a, _ in rows)
+        foot = ""
+        if managed_pcts:
+            share = " or ".join(sorted(managed_pcts))
+            foot = (f"<p class='note'>* Managed service, full price. {share} is the software Microsoft "
+                    "can replace; the rest is the provider's management, which stays unless a managed "
+                    "service replaces it.</p>")
         return (
             "<section class='page'><div class='eyebrow'>Today</div>"
             "<h1>Your Third-Party Tools</h1>"
-            "<p class='lede'>Every tool in this review: the users it covers, what it costs per user "
-            "per month, and what it does.</p>"
+            "<p class='lede'>Every tool in this review: its users, its cost, and what it does.</p>"
             "<table class='data'><thead><tr><th>Tool</th><th class='num'>Users</th>"
+            "<th class='num'>Per year</th>"
             "<th class='num'>Per user / mo</th><th>Outcomes it covers</th></tr></thead>"
-            f"<tbody>{body}</tbody></table></section>")
+            f"<tbody>{body}<tr class='total'><td>All third-party tools</td><td></td>"
+            f"<td class='num'>{_usd0(total)}</td><td></td><td></td></tr></tbody></table>{foot}</section>")
 
     # ---- 3b. What each person costs today ---------------------------------------
     def today_costs(self) -> str:
@@ -1075,7 +1096,8 @@ th.num{text-align:right}
 .impact{background:var(--soft);border-radius:6px;padding:.08in .18in .1in;margin:.12in 0;break-inside:avoid}
 .impact h3{margin-top:.04in}
 .persona table.data.compact th.num,.persona table.data.compact td.num{width:1.3in}
-.vendor-flow{display:block;margin:.04in 0 .16in}
+.vendor-flow{display:block;margin:.02in 0 .1in}
+.outcome-table td{padding-top:.02in;padding-bottom:.02in}
 .flow-heads{display:flex;justify-content:space-between;font-size:8pt;font-weight:700;letter-spacing:.08em;
   text-transform:uppercase;color:var(--muted);margin-top:.1in}
 .outcome-table tr.area td{font-weight:700;padding-top:.08in;border-bottom:1px solid var(--line)}
