@@ -108,3 +108,38 @@ def test_the_waterfall_adds_up(client):
     after = p["today_annual"] - p["tools_retired_annual"] + p["microsoft_change_annual"] + p["services_added_annual"]
     assert abs(after - p["after_annual"]) <= 0.01
     assert abs(p["today_annual"] - p["after_annual"] - p["groups_annual"]) <= 0.01
+
+
+def test_outcome_vendors_show_who_delivers_each_outcome_before_and_after(client):
+    """GUIDED_PLAN G28: outcome by outcome, the vendors today and with the plans,
+    and how each vendor's outcomes move (group by group, so a vendor kept by one
+    group and replaced in another shows both)."""
+    eid, office, field, ids = _setup(client)
+    client.patch(f"/api/engagements/{eid}/third-party/{ids['Okta']}", json={"name": "Okta (SSO)"})
+    v = client.get(f"/api/engagements/{eid}/result").json()["views"]["outcome_vendors"]
+    outcomes = {o["id"]: o["seed_key"] for o in client.get(f"/api/engagements/{eid}/outcomes").json()}
+    rows = {outcomes[r["outcome_id"]]: r for r in v["rows"]}
+    # "Okta (SSO)" is Okta: its trailing "(…)" is dropped when no vendor is entered.
+    # Office 365 E3 already delivers SSO, so today it is Microsoft and Okta.
+    assert rows["identity-sso"]["today"] == ["Microsoft", "Okta"]
+    assert rows["identity-sso"]["after"] == ["Microsoft"]
+    # Awareness: E3 (Office) keeps it; F3 (Field) doesn't hold it — so it stays.
+    assert rows["security-awareness"]["after"] == ["Awareness"]
+    flows = {(f["from"], f["to"]): f["outcomes"] for f in v["flows"]}
+    assert flows[("Okta", "Microsoft")] == 1 and flows[("Duo", "Microsoft")] == 1
+    assert "Okta" not in v["vendors_after"] and v["vendors_after"][0] == "Microsoft"
+    # Each vendor's number is the outcomes it delivers on that side.
+    assert v["outcomes_after"]["Microsoft"] == sum(1 for r in v["rows"] if "Microsoft" in r["after"])
+
+    html = client.get(f"/api/engagements/{eid}/readout.html").text
+    page = html.split("<div class='eyebrow'>Outcomes</div>")[1].split("</section>")[0]
+    assert "<svg class='vendor-flow'" in page and "Identity Provider &amp; SSO" in page
+    assert page.count("<path ") == len(v["flows"])
+    assert "Become" in page.split("</h1>")[0]
+
+
+def test_a_vendor_entered_names_the_tool(client):
+    eid, _, _, ids = _setup(client)
+    client.patch(f"/api/engagements/{eid}/third-party/{ids['Duo']}", json={"vendor": "Cisco"})
+    v = client.get(f"/api/engagements/{eid}/result").json()["views"]["outcome_vendors"]
+    assert "Cisco" in v["vendors_today"] and "Duo" not in v["vendors_today"]

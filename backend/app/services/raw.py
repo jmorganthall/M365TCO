@@ -135,6 +135,7 @@ def load_raw(db: Session, engagement_id: str) -> RawEngagement:
             extra_seats_answer=tp.extra_seats_answer,
             contract_id=tp.contract_id,
             comparison=tp.comparison,
+            vendor=tp.vendor or "",
         ))
 
     scenarios = tuple(

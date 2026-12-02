@@ -76,6 +76,7 @@ def current_result(db: Session, engagement_id: str) -> dict:
     result["views"]["persona_ledgers"] = persona_ledgers(interp, result)
     result["views"]["seat_differences"] = seat_differences_view(interp, result)
     result["views"]["run_rate_parts"] = run_rate_parts(result)
+    result["views"]["outcome_vendors"] = outcome_vendors_view(interp, result)
     result["views"]["sections"] = sections_view(interp, result)
     result["views"]["mdr"] = mdr_view(interp, result)
     return result
@@ -601,3 +602,87 @@ def narratives_view(eng: models.Engagement) -> dict:
         ],
         "generated_at": rows[0].generated_at.isoformat() if rows else None,
     }
+
+
+def _vendor_name(i, tool_id: str) -> str:
+    """Who supplies a tool: its vendor as entered, else its name without a trailing
+    "(…)" ("Okta (MFA)" → "Okta"). A managed part belongs to its tool's vendor."""
+    raw_tools = {t.id: t for t in i.raw.tools}
+    t = i.tool(tool_id)
+    base = raw_tools.get(t.managed_share_of or t.id)
+    name = (base.name if base else t.name) or ""
+    vendor = (base.vendor if base else "").strip()
+    if vendor:
+        return vendor
+    if name.endswith(")") and " (" in name:
+        name = name[:name.rindex(" (")]
+    return name.strip() or "A tool"
+
+
+def outcome_vendors_view(i, result: dict) -> dict:
+    """Outcome by outcome, who delivers it today and with the plans, across every
+    group (GUIDED_PLAN G28): Microsoft, a third-party vendor, or one of the
+    practice's services. Only outcomes a third party delivers today or after are
+    listed — the ones the analysis speaks for. `flows` is how each vendor's
+    outcomes move (to itself when it keeps them), for the consolidation picture.
+    Built from the interpreter's sources (`today_sources`, `proposed_sources`); a
+    group without an in-scope plan keeps what it has."""
+    MS = "Microsoft"
+    planned = {s["persona_id"] for s in result.get("scenarios") or [] if s.get("in_scope")}
+    raw_sc = {s.persona_id: s for s in i.raw.scenarios if s.in_scope}
+    who_today: dict[str, set] = {}
+    who_after: dict[str, set] = {}
+    vendor_of = {}
+
+    def src_vendor(src) -> str:
+        if src.tool_id:
+            if src.tool_id not in vendor_of:
+                vendor_of[src.tool_id] = _vendor_name(i, src.tool_id)
+            return vendor_of[src.tool_id]
+        return MS
+
+    today_by: dict[tuple, set] = {}
+    for src in i.today_sources:
+        today_by.setdefault((src.persona_id, src.outcome_id), set()).add(src_vendor(src))
+    after_by: dict[tuple, set] = {}
+    for src in i.proposed_sources:
+        if src.persona_id in planned:
+            after_by.setdefault((src.persona_id, src.outcome_id), set()).add(src_vendor(src))
+    # A practice service delivers its outcomes in the groups whose future includes it.
+    for pid in planned:
+        for sv in getattr(raw_sc.get(pid), "services", ()) or ():
+            for o in sv.outcome_ids:
+                after_by.setdefault((pid, o), set()).add(sv.name)
+    for (pid, o), vs in today_by.items():
+        who_today.setdefault(o, set()).update(vs)
+        if pid not in planned:
+            who_after.setdefault(o, set()).update(vs)
+    for (pid, o), vs in after_by.items():
+        who_after.setdefault(o, set()).update(vs)
+
+    rows = []
+    for o in sorted(set(who_today) | set(who_after)):
+        today, after = who_today.get(o, set()), who_after.get(o, set())
+        if not ((today | after) - {MS}):
+            continue                     # Microsoft before and after: nothing to tell
+        rows.append({"outcome_id": o, "today": sorted(today, key=lambda v: (v != MS, v)),
+                     "after": sorted(after, key=lambda v: (v != MS, v))})
+    listed = {r["outcome_id"] for r in rows}
+    # Flows group by group, so a vendor kept by one group and replaced in another
+    # shows both: each (from, to) counts the distinct outcomes that move that way.
+    moves: dict[tuple, set] = {}
+    for (pid, o), today in today_by.items():
+        if o not in listed:
+            continue
+        after = after_by.get((pid, o), set()) if pid in planned else today
+        for t in today:
+            for a in ([t] if t in after else sorted(after)):
+                moves.setdefault((t, a), set()).add(o)
+    flows = {k: len(v) for k, v in moves.items()}
+    delivers = lambda side: {v: sum(1 for r in rows if v in r[side]) for r in rows for v in r[side]}
+    today_n, after_n = delivers("today"), delivers("after")
+    order = lambda n: sorted(n, key=lambda v: (v != MS, -n[v], v))
+    return {"rows": rows,
+            "vendors_today": order(today_n), "vendors_after": order(after_n),
+            "outcomes_today": today_n, "outcomes_after": after_n,
+            "flows": [{"from": a, "to": b, "outcomes": n} for (a, b), n in sorted(flows.items())]}
