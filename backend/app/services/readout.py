@@ -466,74 +466,161 @@ class _Context:
 
     # ---- 2b. Outcomes: who delivers what, today and with the plans ---------------
     def outcome_vendors(self) -> str:
-        """Every outcome a third party delivers today or after, and who delivers it
-        (views.outcome_vendors, GUIDED_PLAN G28): a picture of the vendors
-        consolidating, then the outcomes by area."""
+        """Three pillars (views.outcome_vendors, GUIDED_PLAN G28): each outcome a third
+        party delivers; the third-party vendors that deliver them today; and who
+        delivers them with the plans. Vendor boxes are as tall as their yearly spend.
+        What moves to Microsoft is at the top and converges on one point; what stays
+        is at the bottom, unchanged."""
         v = self.views.get("outcome_vendors") or {}
         rows = v.get("rows") or []
         if not rows or not self.in_scope:
             return ""
-        left, right = v["vendors_today"], v["vendors_after"]
-        flows = v.get("flows") or []
+        MS = "Microsoft"
         b = self.brand
         primary, accent = b.get("primary") or "#0f2a44", b.get("accent") or "#1a6fe0"
-        bw, bh, gap, width = 215, 20, 5, 640
-        rx = width - bw
-        y = lambda n: n * (bh + gap)
-        height = max(len(left), len(right)) * (bh + gap)
-        li, ri = {n: k for k, n in enumerate(left)}, {n: k for k, n in enumerate(right)}
-        delivers = {"from": v.get("outcomes_today") or {}, "to": v.get("outcomes_after") or {}}
-        count = lambda name, side: delivers[side].get(name, 0)
-        paths = []
-        for f in flows:
-            if f["from"] not in li or f["to"] not in ri:
-                continue
-            y1, y2 = y(li[f["from"]]) + bh / 2, y(ri[f["to"]]) + bh / 2
-            stays = f["from"] == f["to"]
-            colour = "#9aa3b2" if stays else accent
-            w = min(1 + 1.2 * f["outcomes"], 9)
-            paths.append(f"<path d='M{bw},{y1} C{(bw + rx) / 2},{y1} {(bw + rx) / 2},{y2} {rx},{y2}' "
-                         f"fill='none' stroke='{colour}' stroke-opacity='0.55' stroke-width='{w:.1f}'/>")
+        grey = "#b8c0cc"
+        spend_t, spend_a = v.get("spend_today") or {}, v.get("spend_after") or {}
+        unnamed = set(v.get("vendor_not_entered") or [])
+        name = lambda o: self.outcome_name.get(o, o)
+        cut = lambda t, n: t if len(t) <= n else t[:n - 1] + "…"
 
-        def box(x, k, name, side, gone=False):
-            ms = name == "Microsoft"
-            fill = primary if ms else ("#f3f6fb" if not gone else "#ffffff")
-            ink = "#ffffff" if ms else ("#1b2433" if not gone else "#8a93a3")
-            stroke = primary if ms else "#d5dbe5"
-            n = count(name, side)
-            label = E(name if len(name) <= 30 else name[:29] + "…")
-            return (f"<rect x='{x}' y='{y(k)}' width='{bw}' height='{bh}' rx='4' fill='{fill}' "
-                    f"stroke='{stroke}'/><text x='{x + 8}' y='{y(k) + 14}' font-size='10' fill='{ink}'"
-                    f"{' text-decoration=\"line-through\"' if gone else ''}>{label}</text>"
-                    f"<text x='{x + bw - 8}' y='{y(k) + 14}' font-size='9' fill='{ink}' "
-                    f"text-anchor='end'>{n}</text>")
-        boxes = ("".join(box(0, k, n, "from", gone=n not in ri) for k, n in enumerate(left))
-                 + "".join(box(rx, k, n, "to") for k, n in enumerate(right)))
-        svg = (f"<svg class='vendor-flow' viewBox='-1 -1 {width + 2} {height + 2}' width='100%' "
-               f"xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Vendors today and with the plans'>"
-               f"{''.join(paths)}{boxes}</svg>")
+        def pill_label(text: str) -> str:
+            """Fit a pill: drop a trailing "(…)", else use it when it's an abbreviation."""
+            if len(text) <= 34:
+                return text
+            if text.endswith(")") and " (" in text:
+                head, abbr = text[:text.rindex(" (")], text[text.rindex("(") + 1:-1]
+                return head if len(head) <= 34 else (abbr if len(abbr) <= 12 else cut(head, 34))
+            return cut(text, 34)
 
-        area = {o.id: (o.area or "Other") for o in self.eng.outcomes}
-        by_area: dict[str, list] = {}
+        # Who each outcome leaves today (third parties only) and where it lands.
+        third = lambda vs: [x for x in vs if x != MS]
+        # An outcome moves when a third-party vendor that delivers it today goes.
+        moves = lambda r: any(x not in r["after"] for x in third(r["today"]))
+        to_ms = lambda r: MS in r["after"] and moves(r)
+
+        # Middle: today's third-party vendors, those that go to Microsoft first.
+        flows = [f for f in v.get("flows") or [] if f["from"] != MS]
+        goes = lambda x: any(f["from"] == x and f["to"] != x for f in flows)
+        stays = lambda x: any(f["from"] == x and f["to"] == x for f in flows)
+        mids = []
         for r in rows:
-            by_area.setdefault(area.get(r["outcome_id"], "Other"), []).append(r)
-        chips = lambda vs: " ".join(
-            f"<span class='chip {'ms' if x == 'Microsoft' else 'plain'}'>{E(x)}</span>" for x in vs) or "—"
-        body = "".join(
-            f"<tr class='area'><td colspan='3'>{E(a)}</td></tr>" + "".join(
-                f"<tr><td>{E(self.outcome_name.get(r['outcome_id'], r['outcome_id']))}</td>"
-                f"<td>{chips(r['today'])}</td><td>{chips(r['after'])}</td></tr>"
-                for r in sorted(rs, key=lambda r: self.outcome_name.get(r["outcome_id"], "")))
-            for a, rs in sorted(by_area.items()))
-        n_from, n_to = len(left), len(right)
+            for x in third(r["today"]):
+                if x not in mids:
+                    mids.append(x)
+        mids.sort(key=lambda x: (not goes(x), stays(x)))
+        # Outcomes in the order of the vendor they leave, those moving to Microsoft
+        # first, so lines cross as little as they can.
+        first = lambda r: min((mids.index(x) for x in third(r["today"])), default=len(mids))
+        rows = sorted(rows, key=lambda r: (not to_ms(r), not moves(r), first(r), name(r["outcome_id"])))
+        rights = [MS] if any(f["to"] == MS for f in flows) or MS in {a for r in rows for a in r["after"]} else []
+        rights += [x for r in rows for x in r["after"] if x != MS and x not in mids]
+        rights += [x for x in mids if stays(x)]
+        rights = list(dict.fromkeys(rights))
+
+        # Geometry: outcome pills set the height; vendor boxes share one $/px scale.
+        width, pill_w, pill_h = 640, 196, 20
+        mid_x, mid_w, right_x = 258, 150, 470
+        right_w = width - right_x
+        # Fill the page: the outcomes spread over about 460px, 28–46px apart.
+        pitch = min(max(460 / len(rows), 28), 46)
+        pill_gap = pitch - pill_h
+        height = len(rows) * pitch - pill_gap
+        box_gap, min_h = 10, 30
+        total = max(sum(spend_t.get(x, 0) for x in mids), sum(spend_a.get(x, 0) for x in rights), 1)
+
+        def stack(names, spend):
+            avail = height - box_gap * (len(names) - 1)
+            scale = max(avail, len(names) * min_h) / total
+            out, y = {}, 0.0
+            for x in names:
+                h = max(spend.get(x, 0) * scale, min_h)
+                out[x] = (y, h)
+                y += h + box_gap
+            return out, y - box_gap
+        mid_box, mid_h = stack(mids, spend_t)
+        right_box, right_h = stack(rights, spend_a)
+        height = max(height, mid_h, right_h)
+
+        svg = []
+        pill_y = {r["outcome_id"]: k * pitch for k, r in enumerate(rows)}
+        # Outcome → today's vendor: one line per pair, spread down the vendor's box.
+        slots = {x: [] for x in mids}
+        for r in rows:
+            for x in third(r["today"]):
+                slots[x].append(r)
+        for x, rs in slots.items():
+            y0, h = mid_box[x]
+            for k, r in enumerate(rs):
+                y1 = pill_y[r["outcome_id"]] + pill_h / 2
+                y2 = y0 + h * (k + 1) / (len(rs) + 1)
+                c = accent if moves(r) else grey
+                svg.append(f"<path d='M{pill_w},{y1} C{pill_w + 30},{y1} {mid_x - 30},{y2} {mid_x},{y2}' "
+                           f"fill='none' stroke='{c}' stroke-width='1.5' stroke-opacity='0.8'/>")
+        # Outcomes no third party delivers today run straight to where they land.
+        for r in rows:
+            if not third(r["today"]):
+                for a in r["after"]:
+                    if a in right_box:
+                        y1 = pill_y[r["outcome_id"]] + pill_h / 2
+                        y2 = right_box[a][0] + right_box[a][1] / 2
+                        svg.append(f"<path d='M{pill_w},{y1} C{(pill_w + right_x) / 2},{y1} "
+                                   f"{(pill_w + right_x) / 2},{y2} {right_x},{y2}' fill='none' "
+                                   f"stroke='{accent}' stroke-width='1.5' stroke-opacity='0.8'/>")
+        # Today's vendor → with the plans: everything going to one vendor meets at
+        # one point on its left edge — the simplification, drawn.
+        for f in flows:
+            if f["from"] not in mid_box or f["to"] not in right_box:
+                continue
+            y0, h = mid_box[f["from"]]
+            ry, rh = right_box[f["to"]]
+            y1, y2 = y0 + h / 2, ry + rh / 2
+            c = accent if f["to"] != f["from"] else grey
+            w = min(1.5 + 1.2 * f["outcomes"], 8)
+            sx = mid_x + mid_w
+            svg.append(f"<path d='M{sx},{y1} C{(sx + right_x) / 2},{y1} {(sx + right_x) / 2},{y2} {right_x},{y2}' "
+                       f"fill='none' stroke='{c}' stroke-width='{w:.1f}' stroke-opacity='0.7'/>")
+            if f["to"] != f["from"]:
+                svg.append(f"<circle cx='{right_x}' cy='{y2}' r='4' fill='{accent}'/>")
+
+        for r in rows:
+            y = pill_y[r["outcome_id"]]
+            svg.append(f"<rect x='0' y='{y}' width='{pill_w}' height='{pill_h}' rx='{pill_h / 2}' fill='{accent}'/>"
+                       f"<text x='9' y='{y + 13.5}' font-size='8.5' font-weight='600' fill='#ffffff'>"
+                       f"{E(pill_label(name(r['outcome_id'])))}</text>")
+
+        def box(x, y, w, h, label, amount, ms=False, gone=False, was=None):
+            fill, ink, line = ((primary, "#ffffff", primary) if ms else
+                               ("#ffffff", "#9aa3b2", "#d5dbe5") if gone else ("#f3f6fb", "#1b2433", "#d5dbe5"))
+            sub = f"{_usd0(amount)} / yr" + (f" · today {_usd0(was)}" if was is not None else "")
+            label = label + ("*" if label in unnamed else "")
+            return (f"<rect x='{x}' y='{y}' width='{w}' height='{h}' rx='4' fill='{fill}' stroke='{line}'/>"
+                    f"<text x='{x + 8}' y='{y + 13}' font-size='9.5' font-weight='600' fill='{ink}'>"
+                    f"{E(label if len(label) <= 26 else cut(label.rstrip('*'), 25) + label[len(label.rstrip('*')):])}</text>"
+                    f"<text x='{x + 8}' y='{y + 25}' font-size='8.5' fill='{ink}'>{E(sub)}</text>")
+        for x in mids:
+            y, h = mid_box[x]
+            svg.append(box(mid_x, y, mid_w, h, x, spend_t.get(x, 0), gone=x not in right_box))
+        for x in rights:
+            y, h = right_box[x]
+            svg.append(box(right_x, y, right_w, h, x, spend_a.get(x, 0), ms=x == MS,
+                           was=spend_t.get(x) if x == MS else None))
+
+        drawing = (f"<svg class='vendor-flow' viewBox='-1 -1 {width + 2} {height + 2}' width='100%' "
+                   f"xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Each outcome, the vendors "
+                   f"that deliver it today, and who delivers it with the plans'>{''.join(svg)}</svg>")
+        n_from = len(mids) + (1 if MS in (v.get("vendors_today") or []) else 0)
+        n_to = len(rights)
         return (
             "<section class='page outcomes'><div class='eyebrow'>Outcomes</div>"
             f"<h1>{_count(n_from).capitalize()} {_plural(n_from, 'Vendor')} Become {_count(n_to).capitalize()}</h1>"
-            "<p class='lede'>Who delivers each outcome, today and with the plans. "
-            "Numbers and line weight: outcomes.</p>"
-            f"<div class='flow-heads'><span>Today</span><span>With the plans</span></div>{svg}"
-            "<table class='data compact outcome-table'><thead><tr><th>Outcome</th><th>Today</th>"
-            f"<th>With the plans</th></tr></thead><tbody>{body}</tbody></table></section>")
+            "<p class='lede'>What moves to Microsoft is at the top; what stays is at the bottom. "
+            "Box height is yearly spend.</p>"
+            "<div class='flow-heads three'><span>Outcome</span><span>Today</span>"
+            f"<span>With the plans</span></div>{drawing}"
+            + ("<p class='note'>* Tool name: vendor not entered.</p>" if unnamed & (set(mids) | set(rights))
+               else "")
+            + "</section>")
 
     # ---- 3. Third-party tool inventory -----------------------------------------
     def tool_inventory(self) -> str:
@@ -1097,7 +1184,8 @@ th.num{text-align:right}
 .impact h3{margin-top:.04in}
 .persona table.data.compact th.num,.persona table.data.compact td.num{width:1.3in}
 .vendor-flow{display:block;margin:.02in 0 .1in}
-.outcome-table td{padding-top:.02in;padding-bottom:.02in}
+.flow-heads.three span{flex:0 0 auto}
+.flow-heads.three span:nth-child(2){margin-right:auto;padding-left:31%%}
 .flow-heads{display:flex;justify-content:space-between;font-size:8pt;font-weight:700;letter-spacing:.08em;
   text-transform:uppercase;color:var(--muted);margin-top:.1in}
 .outcome-table tr.area td{font-weight:700;padding-top:.08in;border-bottom:1px solid var(--line)}

@@ -682,7 +682,57 @@ def outcome_vendors_view(i, result: dict) -> dict:
     delivers = lambda side: {v: sum(1 for r in rows if v in r[side]) for r in rows for v in r[side]}
     today_n, after_n = delivers("today"), delivers("after")
     order = lambda n: sorted(n, key=lambda v: (v != MS, -n[v], v))
+    # Each vendor's yearly spend, today and with the plans, to size it in the picture.
+    # A tool's full price (its managed part included) is its vendor's today; what the
+    # moves retire of it (their credits and any extra seats) is gone after. Microsoft
+    # is the in-scope licences today and those plus the plans' change after; a
+    # practice service is its price for the people who get it.
+    from decimal import Decimal
+    zero = Decimal("0")
+    spend_today: dict[str, Decimal] = {}
+    retired: dict[str, Decimal] = {}
+    for t in i.tools:
+        if t.comparison == "OutOfScope":
+            continue
+        name = _vendor_name(i, t.id)
+        spend_today[name] = spend_today.get(name, zero) + t.effective_annual_cost
+    rollup = result.get("rollup") or {}
+    for sc in result.get("scenarios") or []:
+        if not sc.get("in_scope"):
+            continue
+        for off in sc.get("offsets") or []:
+            name = _vendor_name(i, off["third_party_product_id"])
+            retired[name] = retired.get(name, zero) + Decimal(str(off["credited_offset_annual"]))
+    for x in rollup.get("extra_seats_retired") or []:
+        name = _vendor_name(i, x["third_party_product_id"])
+        retired[name] = retired.get(name, zero) + Decimal(str(x["annual"]))
+    spend_after = {v: max(spend_today[v] - retired.get(v, zero), zero) for v in spend_today}
+    ms_today = sum((l.annual_cost for l in i.licence_lines if l.in_scope), zero)
+    ms_change = sum((Decimal(str(sc["target_spend_annual"])) - Decimal(str(sc.get("target_services_annual") or 0))
+                     - Decimal(str(sc["current_microsoft_annual"]))
+                     for sc in result.get("scenarios") or [] if sc.get("in_scope")), zero)
+    spend_today[MS], spend_after[MS] = ms_today, ms_today + ms_change
+    isc = {s.persona_id: s for s in i.scenarios if s.in_scope}
+    hc = {p.id: p.headcount for p in i.raw.personas}
+    for pid in planned:
+        rs, sc = raw_sc.get(pid), isc.get(pid)
+        if rs is None or sc is None:
+            continue
+        for sv, price in zip(rs.services, sc.service_prices_annual):
+            spend_after[sv.name] = spend_after.get(sv.name, zero) + price * hc.get(pid, 0)
+    q0 = lambda d: {k: float(v.quantize(Decimal("0.01"))) for k, v in d.items()}
+    # Names that came from a tool's name because no vendor was entered, so the
+    # readout can say so (the team adds the vendor to group a vendor's tools).
+    raw_tools = {t.id: t for t in i.raw.tools}
+    unnamed = set()
+    for t in i.tools:
+        base = raw_tools.get(t.managed_share_of or t.id)
+        if base is not None and not (base.vendor or "").strip():
+            unnamed.add(_vendor_name(i, t.id))
     return {"rows": rows,
             "vendors_today": order(today_n), "vendors_after": order(after_n),
             "outcomes_today": today_n, "outcomes_after": after_n,
+            "spend_today": q0({v: spend_today.get(v, zero) for v in today_n}),
+            "spend_after": q0({v: spend_after.get(v, zero) for v in after_n}),
+            "vendor_not_entered": sorted(v for v in unnamed if v in today_n or v in after_n),
             "flows": [{"from": a, "to": b, "outcomes": n} for (a, b), n in sorted(flows.items())]}
