@@ -69,8 +69,13 @@ def test_readout_conditionals_show_when_managed_and_eliminated(client):
     # The inventory: Okta, 100 users, $500 a user a year in full = $41.67 a month,
     # the managed part included.
     inventory = html.split("<h1>Your Third-Party Tools</h1>")[1].split("</section>")[0]
-    assert "<b>Okta</b>" in inventory and "<td class='num'>$41.67</td>" in inventory
-    assert "includes the managed service, $20.83" in inventory
+    # Users, the full yearly cost, then per user a month: 100 × $41.67 × 12 ≈ $50,000.
+    assert "<b>Okta</b>" in inventory
+    assert ("<td class='num'>100</td><td class='num'>$50,000*</td>"
+            "<td class='num'>$41.67*</td>") in inventory
+    assert "<td>All third-party tools</td><td></td><td class='num'>$50,000</td>" in inventory
+    # Managed: the full price, marked, and one footnote for the software share.
+    assert "* Managed service, full price. 50% is the software Microsoft can replace" in inventory
     assert "software share Microsoft can replace:</b> Okta 50%" in html  # the tool's own split
     # The group's page: SSO moves from Okta to E3; Okta's managed part stays, and
     # says why in a few words.

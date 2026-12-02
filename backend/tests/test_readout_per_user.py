@@ -143,3 +143,17 @@ def test_a_vendor_entered_names_the_tool(client):
     client.patch(f"/api/engagements/{eid}/third-party/{ids['Duo']}", json={"vendor": "Cisco"})
     v = client.get(f"/api/engagements/{eid}/result").json()["views"]["outcome_vendors"]
     assert "Cisco" in v["vendors_today"] and "Duo" not in v["vendors_today"]
+
+
+def test_inventory_says_who_has_a_tool_in_the_fewest_words(client):
+    eid = client.post("/api/engagements", json={"customer_name": "Held Co"}).json()["id"]
+    ps = [client.post(f"/api/engagements/{eid}/personas", json={"name": n, "headcount": 10}).json()["id"]
+          for n in ("A", "B", "C", "D")]
+    client.post(f"/api/engagements/{eid}/third-party", json={
+        "name": "Most", "raw_cost": 1200, "persona_ids": ps[:3]})
+    client.post(f"/api/engagements/{eid}/third-party", json={
+        "name": "Few", "raw_cost": 1200, "persona_ids": ps[:1]})
+    inv = client.get(f"/api/engagements/{eid}/readout.html").text.split(
+        "<h1>Your Third-Party Tools</h1>")[1].split("</section>")[0]
+    assert "<b>Most</b><div class='muted small'>All groups except D" in inv
+    assert "<b>Few</b><div class='muted small'>A" in inv
