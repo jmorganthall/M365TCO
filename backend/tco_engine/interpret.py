@@ -103,6 +103,7 @@ class RawTool:
     # How it is compared (TARGET_SCHEMA D33): "ByOutcome" | "NoMicrosoftEquivalent" |
     # "OutOfScope" | None (not answered, read ByOutcome).
     comparison: Optional[str] = None
+    vendor: str = ""                    # as entered; "" = not given
 
 
 @dataclass(frozen=True)

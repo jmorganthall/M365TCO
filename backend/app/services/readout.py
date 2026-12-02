@@ -11,7 +11,9 @@ answers, never asks:
 2. The bottom line — the full run rate over the horizon (ENGINE_SPEC 6.11), then
    every group today and after per user per month, how the groups' change adds up
    to the run rate, and the ramp.
-3. Your third-party tools — each tool's users, price per user and outcomes.
+3. Outcomes — who delivers each outcome today and with the plans, and the vendors
+   consolidating (GUIDED_PLAN G28).
+3b. Your third-party tools — each tool's users, price per user and outcomes.
 4. What each person costs today — each group's Microsoft and tools per user.
 5. One page per group — today's spend, our recommendation, future spend, the
    change and capability changes, the narrative.
@@ -211,7 +213,8 @@ def build_html(eng: models.Engagement, result: dict, gaps: list[dict],
                                               licence_lines=(), tools=(), scenarios=()))
     ctx = _Context(eng, result, gaps, brand, prepared, interpreted)
     body = "".join([
-        ctx.footer("running-footer"), ctx.cover(), ctx.opportunity(), ctx.tool_inventory(),
+        ctx.footer("running-footer"), ctx.cover(), ctx.opportunity(), ctx.outcome_vendors(),
+        ctx.tool_inventory(),
         ctx.today_costs(), ctx.persona_pages(), ctx.seat_differences(), ctx.sections(), ctx.mdr(),
         ctx.assumptions(), ctx.next_steps(), ctx.footer("screen-footer"),
     ])
@@ -460,6 +463,77 @@ class _Context:
         return (
             "<div class='ramp-block'><h2>As Contracts Renew</h2>"
             f"<table class='ramp'>{''.join(out)}</table></div>")
+
+    # ---- 2b. Outcomes: who delivers what, today and with the plans ---------------
+    def outcome_vendors(self) -> str:
+        """Every outcome a third party delivers today or after, and who delivers it
+        (views.outcome_vendors, GUIDED_PLAN G28): a picture of the vendors
+        consolidating, then the outcomes by area."""
+        v = self.views.get("outcome_vendors") or {}
+        rows = v.get("rows") or []
+        if not rows or not self.in_scope:
+            return ""
+        left, right = v["vendors_today"], v["vendors_after"]
+        flows = v.get("flows") or []
+        b = self.brand
+        primary, accent = b.get("primary") or "#0f2a44", b.get("accent") or "#1a6fe0"
+        bw, bh, gap, width = 215, 22, 8, 640
+        rx = width - bw
+        y = lambda n: n * (bh + gap)
+        height = max(len(left), len(right)) * (bh + gap)
+        li, ri = {n: k for k, n in enumerate(left)}, {n: k for k, n in enumerate(right)}
+        delivers = {"from": v.get("outcomes_today") or {}, "to": v.get("outcomes_after") or {}}
+        count = lambda name, side: delivers[side].get(name, 0)
+        paths = []
+        for f in flows:
+            if f["from"] not in li or f["to"] not in ri:
+                continue
+            y1, y2 = y(li[f["from"]]) + bh / 2, y(ri[f["to"]]) + bh / 2
+            stays = f["from"] == f["to"]
+            colour = "#9aa3b2" if stays else accent
+            w = min(1 + 1.2 * f["outcomes"], 9)
+            paths.append(f"<path d='M{bw},{y1} C{(bw + rx) / 2},{y1} {(bw + rx) / 2},{y2} {rx},{y2}' "
+                         f"fill='none' stroke='{colour}' stroke-opacity='0.55' stroke-width='{w:.1f}'/>")
+
+        def box(x, k, name, side, gone=False):
+            ms = name == "Microsoft"
+            fill = primary if ms else ("#f3f6fb" if not gone else "#ffffff")
+            ink = "#ffffff" if ms else ("#1b2433" if not gone else "#8a93a3")
+            stroke = primary if ms else "#d5dbe5"
+            n = count(name, side)
+            label = E(name if len(name) <= 30 else name[:29] + "…")
+            return (f"<rect x='{x}' y='{y(k)}' width='{bw}' height='{bh}' rx='4' fill='{fill}' "
+                    f"stroke='{stroke}'/><text x='{x + 8}' y='{y(k) + 15}' font-size='10' fill='{ink}'"
+                    f"{' text-decoration=\"line-through\"' if gone else ''}>{label}</text>"
+                    f"<text x='{x + bw - 8}' y='{y(k) + 15}' font-size='9' fill='{ink}' "
+                    f"text-anchor='end'>{n}</text>")
+        boxes = ("".join(box(0, k, n, "from", gone=n not in ri) for k, n in enumerate(left))
+                 + "".join(box(rx, k, n, "to") for k, n in enumerate(right)))
+        svg = (f"<svg class='vendor-flow' viewBox='-1 -1 {width + 2} {height + 2}' width='100%' "
+               f"xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Vendors today and with the plans'>"
+               f"{''.join(paths)}{boxes}</svg>")
+
+        area = {o.id: (o.area or "Other") for o in self.eng.outcomes}
+        by_area: dict[str, list] = {}
+        for r in rows:
+            by_area.setdefault(area.get(r["outcome_id"], "Other"), []).append(r)
+        chips = lambda vs: " ".join(
+            f"<span class='chip {'ms' if x == 'Microsoft' else 'plain'}'>{E(x)}</span>" for x in vs) or "—"
+        body = "".join(
+            f"<tr class='area'><td colspan='3'>{E(a)}</td></tr>" + "".join(
+                f"<tr><td>{E(self.outcome_name.get(r['outcome_id'], r['outcome_id']))}</td>"
+                f"<td>{chips(r['today'])}</td><td>{chips(r['after'])}</td></tr>"
+                for r in sorted(rs, key=lambda r: self.outcome_name.get(r["outcome_id"], "")))
+            for a, rs in sorted(by_area.items()))
+        n_from, n_to = len(left), len(right)
+        return (
+            "<section class='page outcomes'><div class='eyebrow'>Outcomes</div>"
+            f"<h1>{_count(n_from).capitalize()} {_plural(n_from, 'Vendor')} Become {_count(n_to).capitalize()}</h1>"
+            "<p class='lede'>Who delivers each outcome, today and with the plans. "
+            "Numbers and line weight: outcomes.</p>"
+            f"<div class='flow-heads'><span>Today</span><span>With the plans</span></div>{svg}"
+            "<table class='data compact outcome-table'><thead><tr><th>Outcome</th><th>Today</th>"
+            f"<th>With the plans</th></tr></thead><tbody>{body}</tbody></table></section>")
 
     # ---- 3. Third-party tool inventory -----------------------------------------
     def tool_inventory(self) -> str:
@@ -1001,6 +1075,11 @@ th.num{text-align:right}
 .impact{background:var(--soft);border-radius:6px;padding:.08in .18in .1in;margin:.12in 0;break-inside:avoid}
 .impact h3{margin-top:.04in}
 .persona table.data.compact th.num,.persona table.data.compact td.num{width:1.3in}
+.vendor-flow{display:block;margin:.04in 0 .16in}
+.flow-heads{display:flex;justify-content:space-between;font-size:8pt;font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted);margin-top:.1in}
+.outcome-table tr.area td{font-weight:700;padding-top:.08in;border-bottom:1px solid var(--line)}
+.chip.ms{background:var(--primary);color:#fff;border-color:var(--primary)}
 .change-figure{font-size:18pt;font-weight:700;margin:.02in 0 .04in}
 .ledger.waterfall{width:60%%;margin:.12in 0 .04in}
 .ledger tr.subtotal td{font-weight:600}
