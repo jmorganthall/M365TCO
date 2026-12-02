@@ -134,7 +134,10 @@ def test_outcome_vendors_show_who_delivers_each_outcome_before_and_after(client)
     html = client.get(f"/api/engagements/{eid}/readout.html").text
     page = html.split("<div class='eyebrow'>Outcomes</div>")[1].split("</section>")[0]
     assert "<svg class='vendor-flow'" in page and "Identity Provider &amp; SSO" in page
-    assert page.count("<path ") == len(v["flows"])
+    # One line per outcome to each vendor that delivers it with the plans; an
+    # outcome whose vendors change is drawn in the accent colour.
+    assert page.count("<path ") == sum(len(r["after"]) for r in v["rows"])
+    assert "<tspan fill='#9aa3b2'>Okta</tspan>" in page        # Okta goes
     assert "Become" in page.split("</h1>")[0]
 
 
