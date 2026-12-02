@@ -540,6 +540,33 @@ class _Context:
             return out, y - box_gap
         mid_box, mid_h = stack(mids, spend_t)
         right_box, right_h = stack(rights, spend_a)
+
+        # Line each middle block up with where it ends: the vendors consolidating
+        # into one block are stacked as a group centred on it; a vendor that stays
+        # (even partly) is centred on its own block, at the bottom.
+        def lands(x):
+            if x in right_box and stays(x):
+                return x
+            out = [f for f in flows if f["from"] == x and f["to"] in right_box]
+            return max(out, key=lambda f: (f["to"] == MS, f["outcomes"]))["to"] if out else x
+        placed, cursor = {}, 0.0
+        for t in rights:
+            group = [x for x in mids if lands(x) == t]
+            if not group:
+                continue
+            group_h = sum(mid_box[x][1] for x in group) + box_gap * (len(group) - 1)
+            ty, th = right_box[t]
+            y = max(ty + th / 2 - group_h / 2, cursor)
+            for x in group:
+                placed[x] = (y, mid_box[x][1])
+                y += mid_box[x][1] + box_gap
+            cursor = y
+        for x in mids:                      # anything that lands nowhere drawn: below
+            if x not in placed:
+                placed[x] = (cursor, mid_box[x][1])
+                cursor += mid_box[x][1] + box_gap
+        mid_box = placed
+        mid_h = max((y + h for y, h in mid_box.values()), default=0)
         height = max(height, mid_h, right_h)
 
         svg = []
