@@ -78,3 +78,41 @@ def test_memory_sqlite_engine_skips_wal():
             assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 30000
     finally:
         eng.dispose()
+
+
+def test_journal_mode_defaults_to_wal(monkeypatch):
+    # The local-disk (Unraid) deployment sets nothing and keeps WAL.
+    from app.config import Settings
+
+    monkeypatch.delenv("TCO_SQLITE_JOURNAL_MODE", raising=False)
+    assert Settings(_env_file=None).sqlite_journal_mode == "WAL"
+
+
+def test_journal_mode_from_env_is_case_insensitive(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("TCO_SQLITE_JOURNAL_MODE", "delete")
+    assert Settings(_env_file=None).sqlite_journal_mode == "DELETE"
+
+
+def test_journal_mode_rejects_unknown_value(monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    monkeypatch.setenv("TCO_SQLITE_JOURNAL_MODE", "WAL; DROP TABLE x")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_file_sqlite_engine_honours_delete_journal_mode(tmp_path):
+    # A network file share (Azure Files) can't do WAL, so that deployment
+    # sets DELETE; busy_timeout still applies.
+    eng = _make_engine(f"sqlite:///{tmp_path}/pragma.db", journal_mode="DELETE")
+    try:
+        with eng.connect() as conn:
+            assert conn.execute(text("PRAGMA journal_mode")).scalar() == "delete"
+            assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 30000
+    finally:
+        eng.dispose()

@@ -115,6 +115,12 @@ The same image runs unchanged. Set `TCO_DATABASE_URL` to a managed Postgres
 (`postgresql+psycopg://…`), mount durable storage at `TCO_DATA_DIR`, and
 optionally back the secret store with Azure Key Vault.
 
+To keep SQLite on an Azure Files share mounted at `/data` instead, set
+`TCO_SQLITE_JOURNAL_MODE=DELETE`: SQLite's WAL mode (the default, right for a
+local disk) needs shared memory that a network file share can't provide. Run a
+single replica, and mount the share with `nobrl` so SQLite's byte-range locks
+don't fail over SMB. Leave the variable unset on a local-disk host.
+
 ### Before/after export
 
 Before an upgrade that could move the numbers (a data-model change, an engine

@@ -32,7 +32,8 @@ def _sqlite_in_memory(url: str) -> bool:
     )
 
 
-def _make_engine(url: str):
+def _make_engine(url: str, journal_mode: str | None = None):
+    journal_mode = journal_mode or settings.sqlite_journal_mode
     connect_args = {}
     is_sqlite = url.startswith("sqlite")
     if is_sqlite:
@@ -50,12 +51,14 @@ def _make_engine(url: str):
             # WAL lets readers and the single writer proceed side by side, and
             # busy_timeout makes a writer wait for the lock instead of failing
             # fast. WAL needs a real file, so in-memory DBs keep their default.
+            # On a network file share WAL can't work, so the journal mode is
+            # configurable (TCO_SQLITE_JOURNAL_MODE; default WAL).
             # (foreign_keys is deliberately NOT enabled here.)
             cur = dbapi_conn.cursor()
             try:
                 cur.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
                 if not in_memory:
-                    cur.execute("PRAGMA journal_mode=WAL")
+                    cur.execute(f"PRAGMA journal_mode={journal_mode}")
             finally:
                 cur.close()
 

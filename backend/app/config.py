@@ -9,7 +9,9 @@ env vars in app/pricesync/config.py.)
 
 from __future__ import annotations
 
-from pydantic import AliasChoices, Field
+from typing import Literal
+
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +24,17 @@ class Settings(BaseSettings):
 
     # Directory for the encrypted secret store and any local artifacts.
     data_dir: str = "/data"
+
+    # SQLite journal mode for a file database. WAL (the default) suits a local
+    # disk, as on Unraid. WAL needs shared memory, which network file shares
+    # (Azure Files / SMB, NFS) don't provide, so a deployment whose /data is a
+    # network share sets DELETE instead. Ignored for Postgres and in-memory DBs.
+    sqlite_journal_mode: Literal["WAL", "DELETE", "TRUNCATE", "PERSIST"] = "WAL"
+
+    @field_validator("sqlite_journal_mode", mode="before")
+    @classmethod
+    def _upper_journal_mode(cls, v):
+        return v.strip().upper() if isinstance(v, str) else v
 
     # Master secret that unlocks the local encrypted secret store. Operator
     # supplied (env var or Docker/Unraid secret). If unset, the secret store is
