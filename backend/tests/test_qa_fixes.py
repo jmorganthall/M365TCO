@@ -78,6 +78,55 @@ def test_two_full_plans_on_one_group_are_flagged(client):
     assert "E5 Security" not in c["message"]          # an add-on is not a second plan
 
 
+def _plans(client, b, names, people=200):
+    g = client.post(f"{b}/personas", json={"name": "Clinic", "headcount": people}).json()
+    for name, price in names:
+        client.post(f"{b}/current-licenses", json={"sku_reference": name, "quantity_assigned": people,
+                                                   "unit_price_paid_annual": price, "persona_ids": [g["id"]]})
+    return g
+
+
+def _two_plans(client, b):
+    return [c for c in client.get(f"{b}/review").json()["checks"] if c["code"] == "two_base_plans"]
+
+
+def test_apps_for_enterprise_beside_a_plan_without_desktop_office_is_not_a_double(client):
+    """Business Basic and Office 365 E1 have no desktop Office; Apps for enterprise
+    adds it. That pairing is deliberate, not two full plans."""
+    for plan in ("Microsoft 365 Business Basic", "Office 365 E1"):
+        b = _eng(client, f"Complement Co {plan}")
+        _plans(client, b, [(plan, 72), ("Microsoft 365 Apps for enterprise", 144)])
+        assert _two_plans(client, b) == [], plan
+    b = _eng(client, "Complement Co business apps")
+    _plans(client, b, [("Microsoft 365 Business Basic", 72), ("Microsoft 365 Apps for business", 99)])
+    assert _two_plans(client, b) == []
+
+
+def test_apps_for_enterprise_beside_a_plan_with_desktop_office_is_still_a_double(client):
+    for plan in ("Office 365 E3", "Microsoft 365 E3", "Microsoft 365 Business Standard",
+                 "Microsoft 365 Business Premium"):
+        b = _eng(client, f"Double Apps Co {plan}")
+        _plans(client, b, [(plan, 300), ("Microsoft 365 Apps for enterprise", 144)])
+        [c] = _two_plans(client, b)
+        assert "Apps for enterprise" in c["message"], plan
+
+
+def test_apps_for_enterprise_is_costed_today_and_retired_by_a_move(client):
+    """The Apps line still counts in today's cost (its price per seat × people) and
+    goes with the group's move to a plan that includes the desktop apps — with
+    desktop software not reported as given up."""
+    b = _eng(client, "Apps Cost Co")
+    g = _plans(client, b, [("Microsoft 365 Business Basic", 72), ("Microsoft 365 Apps for enterprise", 144)])
+    client.post(f"{b}/scenarios", json={"persona_id": g["id"], "target_sku_reference": "Microsoft 365 E3",
+                                        "target_unit_price_annual": 432, "in_scope": True})
+    r = client.post(f"{b}/compute").json()
+    sc = r["scenarios"][0]
+    assert sc["current_microsoft_annual"] == 200 * (72 + 144)       # both lines, today
+    assert sc["delta_annual"] == 200 * 432 - 200 * (72 + 144)       # both retired by the move
+    dropped = [o["name"] for d in r.get("dropped_capability") or [] for o in d["outcomes"]]
+    assert "Desktop Software" not in dropped
+
+
 def test_m365_shorthand_reads_as_the_plan(client):
     b = _eng(client, "Alias Co")
     g = client.post(f"{b}/personas", json={"name": "Office", "headcount": 10}).json()

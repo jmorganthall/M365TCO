@@ -112,7 +112,10 @@ mismatches, managed security, calling, summary and PDF) are on the detail view.
   the group's cost per user; every line covers the whole group (G20). It uses the same searchable plan picker as the detail view (catalog
   pick = name and list price from the server). When a group's size no longer matches
   its licence's seats, the step offers "Set seats to N" (one click, never automatic).
-- Review also flags a group holding two full plans (`two_base_plans`), and skips the
+- Review also flags a group holding two full plans (`two_base_plans`) — only when one
+  of them delivers nothing the group's other plans don't, read from their coverage, so
+  Microsoft 365 Apps for enterprise beside Business Basic or Office 365 E1 (which have no
+  desktop Office) is not flagged, while Apps beside E3 or Business Standard is — and skips the
   "not confirmed" question for out-of-scope plans and empty groups. Disposition
   tables leave out $0 lines (`views.dispositions_shown`).
 - "+ New customer" in the top bar opens `#/new`; "‹ All customers" goes to the search.

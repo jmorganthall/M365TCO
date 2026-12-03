@@ -941,11 +941,18 @@ def _findings(raw, lines, tools, scenarios, tables, seat_caps, contracts=(), quo
             f.append(IFinding("tagged_to_missing_group", "groups", "left_out", licence_id=l.id,
                               facts={"name": rl.sku_reference or "A licence line", "kind": "licence"}))
     # Two or more full plans for the same people (e.g. Office 365 E3 and Business
-    # Standard): either double licensing, or a group that should be split.
+    # Standard): either double licensing, or a group that should be split. Plans
+    # that complement each other are not a double: Microsoft 365 Apps for
+    # enterprise beside Business Basic or Office 365 E1 adds the desktop apps those
+    # plans lack. So it is a double only when one plan delivers nothing the
+    # group's other plans don't (its outcomes are all theirs) — read from the
+    # plans' coverage, never their names.
     for p in raw.personas:
         mine = [l for l in in_scope if p.id in l.applies_to
                 and (raw_lines[l.id].linked_bundle_id or raw_lines[l.id].resolved_bundle_id) in raw.base_bundle_ids]
-        if len(mine) > 1:
+        redundant = [l for l in mine
+                     if set(l.outcomes) <= set().union(*(o.outcomes for o in mine if o.id != l.id))]
+        if len(mine) > 1 and redundant:
             f.append(IFinding("two_base_plans", "groups", persona_id=p.id, facts={
                 "persona_name": p.name, "names": [raw_lines[l.id].sku_reference for l in mine]}))
     # Licensing limits already broken by today's licences (e.g. more than 300
