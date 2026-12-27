@@ -596,7 +596,8 @@ linked to the first by `parent_persona_id`:
   via `_RETIRED_COLUMNS`).
 - **Entitlement scope (first-class):** `coverage_scope` — `PerUser` (default) or
   `TenantWide`. It answers "how many seats does this line actually entitle?": a
-  per-user line entitles exactly `quantity_assigned` seats, a tenant-wide line
+  per-user line tagged to personas covers everyone in them (as it is priced, D32), an
+  untagged one entitles exactly `quantity_assigned` seats, and a tenant-wide line
   entitles the whole population it applies to whatever the seat count. Leaving a
   per-user line untagged means those seats were never attributed to a persona —
   **not** that every user holds one, which is why an untagged 46-seat line can no

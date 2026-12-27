@@ -547,8 +547,8 @@ class CurrentMicrosoftLicense(Base):
     )
     # How many seats this line entitles — the difference between "everyone in the
     # tenant has this" and "we bought N seats and never said who holds them".
-    # Read by the quick-win seat math (ENGINE_SPEC 6.10), which must never credit
-    # more redundant seats than the customer actually holds: a 46-seat untagged
+    # Read by the quick-win math (ENGINE_SPEC 6.10): a per-user line tagged to
+    # personas covers everyone in them, as it is priced (D32); a 46-seat untagged
     # per-user line covers 46 people, not the whole org.
     coverage_scope: Mapped[str] = mapped_column(
         SAEnum(*COVERAGE_SCOPES, name="coverage_scope"), default="PerUser"

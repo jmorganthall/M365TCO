@@ -25,12 +25,12 @@ class Coverage(str, Enum):
 
 
 class CoverageScope(str, Enum):
-    """How many seats a current license line actually entitles.
+    """Who a current license line actually covers (Section 6.10).
 
-    PER_USER — the line is a per-seat purchase: it entitles exactly its
-    `quantity_assigned` seats, whoever holds them. Being untagged means the
-    operator did not attribute those seats to a persona; it does NOT mean
-    everyone has one.
+    PER_USER — the line is a per-seat purchase. Tagged to personas, it covers
+    everyone in them, as it is priced (D32). Untagged, the operator did not
+    attribute its seats to a persona, so it covers exactly `quantity_assigned`
+    people; it does NOT mean everyone has one.
     TENANT_WIDE — a tenant-level entitlement that applies to every user it
     covers regardless of the seat count on the line.
     """

@@ -45,7 +45,8 @@ function LicenseRow({ l, il, eng, meta, personas, catalog, update, post, remove,
   const notInCatalog = catalog.length && (l.sku_reference || '').trim() && !matchSku(catalog, l.sku_reference, basis)
   // Show the basis on the row when a line overrides the engagement default.
   const overridden = l.segment || l.term_duration || l.billing_plan
-  // Entitlement scope: a per-user line entitles its assigned seats and no more;
+  // Entitlement scope: a tagged per-user line covers everyone in its personas, an
+  // untagged one only its assigned seats (ENGINE_SPEC 6.10);
   // a tenant-wide line entitles the whole population it applies to.
   const tenantWide = l.coverage_scope === 'TenantWide'
   // The price figures and unused seats are the interpreter's (GET …/interpreted):
@@ -80,8 +81,7 @@ function LicenseRow({ l, il, eng, meta, personas, catalog, update, post, remove,
       override{off > 0 ? ` −${pct(off)}` : ''}</span>)
   if (overridden) chips.push(<span key="basis" className="badge muted" title="Pricing basis overrides the engagement default">{segmentLabel(basis.segment)} · {basis.term}</span>)
   // A tenant-wide line entitles EVERY user it applies to, regardless of the seat
-  // count — the only kind of line that can make a whole persona redundant for a
-  // duplicate tool. Say so on the row: it is load-bearing for quick wins.
+  // count, tagged or not. Say so on the row: it is load-bearing for quick wins.
   if (tenantWide) chips.push(
     <span key="tw" className="badge" title="Tenant-wide entitlement: covers every user this line applies to, whatever the seat count. Quick wins credit the full population.">tenant-wide</span>)
   tagNames.forEach((n, i) => chips.push(<span key={`p${i}`} className="badge muted">{n}</span>))
@@ -191,6 +191,7 @@ function LicenseRow({ l, il, eng, meta, personas, catalog, update, post, remove,
                 <small className="src">
                   {tenantWide
                     ? <>Covers <b>every user</b> this line applies to, whatever the seat count.</>
+                    : tagIds.length ? <>Covers <b>everyone</b> in the personas that get it, as their cost does. If only some of them hold it, split the persona.</>
                     : <>Entitles <b>{l.quantity_assigned}</b> seats — untagged means those seats aren't attributed to a persona, not that everyone holds one. Caps how much a duplicate tool counts as redundant today.</>}
                 </small></div>
             </div>

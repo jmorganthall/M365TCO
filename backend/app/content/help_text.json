@@ -105,7 +105,7 @@
     },
     "licences.scope": {
       "ask": "Does this licence cover named people only, or everyone in the organisation?",
-      "why": "Decides how many people a duplicate tool can be retired for today: a per-person licence covers only the seats assigned."
+      "why": "Decides how many people a duplicate tool can be retired for today: a licence given to personas covers everyone in them; one given to nobody covers only its seats."
     },
     "tools.name": {
       "ask": "What else do you pay for that overlaps with Microsoft 365? For example meetings, file sharing, security or identity tools.",
