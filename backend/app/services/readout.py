@@ -23,97 +23,29 @@ answers, never asks:
 9. Recommended next steps and the practice's closing block.
 
 The item-by-item timing and each tool's disposition are in the spreadsheet export.
-It only displays what the engine and the capability comparison computed. The
-practice's branding comes from PracticeBranding (services/branding), the
-customer's logo from the engagement; nothing about either is hard-coded.
+This module prints; it writes no words or figures of its own beyond the cover and
+footer. What each section says comes from `services/readout_content`, which the
+Readout screen draws from too. The practice's branding comes from PracticeBranding
+(services/branding), the customer's logo from the engagement; nothing about either is hard-coded.
 """
 
 from __future__ import annotations
 
 import html
 from datetime import date
-from decimal import Decimal
 
 from tco_engine.interpret import RawEngagement, interpret
 
-from .results import views as results_views
-
 from .. import models
 from . import branding as branding_svc
-from . import help_text
+from . import readout_content
+from .readout_content import num as _f
+from .readout_content import usd0 as _usd0
 
 E = html.escape
 
-_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-
 
 # ---- Formatting --------------------------------------------------------------
-
-def _segment_label(segment: str | None) -> str:
-    """Customer-facing segment name: the sheet's 'Charity' reads as 'Nonprofit'."""
-    return "Nonprofit" if models.sheet_segment(segment) == "charity" else (segment or "Commercial")
-
-
-def _f(v) -> float:
-    return float(v or 0)
-
-
-def _usd0(v) -> str:
-    return f"${abs(_f(v)):,.0f}"
-
-
-def _usd(v) -> str:
-    v = _f(v)
-    return f"−${abs(v):,.0f}" if v < 0 else f"${v:,.0f}"
-
-
-def _usd2(v) -> str:
-    """Per-person amounts keep their cents ($32.29), as the guided screen shows them."""
-    v = _f(v)
-    return f"−${abs(v):,.2f}" if v < 0 else f"${v:,.2f}"
-
-
-def _amt(v, *, cls=True) -> str:
-    """Savings-positive finance notation: a saving plain (green), an added cost in
-    brackets — never a minus sign next to the word savings."""
-    v = _f(v)
-    if v > 0:
-        return f"<span class='pos'>{_usd0(v)}</span>" if cls else _usd0(v)
-    if v < 0:
-        return f"({_usd0(v)})"
-    return "$0"
-
-
-def _short(name: str) -> str:
-    """An outcome's abbreviation when its name carries one ("… (SIEM)" → SIEM)."""
-    if name.endswith(")") and "(" in name:
-        inner = name[name.rindex("(") + 1:-1]
-        if inner and len(inner) <= 12:
-            return inner
-    return name
-
-
-def _chg(v, places: int = 2) -> str:
-    """A change in cost, signed for a person to read: + costs more, − saves."""
-    v = _f(v)
-    if round(v, places) == 0:
-        return f"${0:,.{places}f}"
-    sign = "+" if v > 0 else "−"
-    cls = "" if v > 0 else " class='pos'"
-    return f"<span{cls}>{sign}${abs(v):,.{places}f}</span>"
-
-
-def _yr(v) -> str:
-    """A savings-positive yearly amount in words: saves $X / costs $X more."""
-    v = _f(v)
-    if round(v) == 0:
-        return "$0"
-    return f"<span class='pos'>saves {_usd0(v)}</span>" if v > 0 else f"costs {_usd0(-v)} more"
-
-
-def _pct(v) -> str:
-    return f"{_f(v) * 100:.0f}%"
-
 
 def _date(iso) -> str:
     if not iso:
@@ -124,40 +56,78 @@ def _date(iso) -> str:
         return E(str(iso))
 
 
-def _count(n: int) -> str:
-    """A small count in words, as running text reads it ("three", not "3")."""
-    return _WORDS[n] if 0 <= n < len(_WORDS) else f"{n:,}"
+# ---- Content as HTML (services/readout_content's shapes) -----------------------
+
+def _figure(c: dict) -> str:
+    """A cell's text, green when it is a saving, bold when it is the row's point."""
+    text = E(c["text"])
+    if c.get("tone"):
+        text = f"<span class='{c['tone']}'>{text}</span>"
+    return f"<b>{text}</b>" if c.get("strong") else text
 
 
-def _plural(n: int, one: str, many: str | None = None) -> str:
-    return one if n == 1 else (many or one + "s")
+def _cell(c: dict, note_cls: str = "muted small") -> str:
+    cls = " ".join(k for k in ("num", "muted") if c.get(k))
+    note = f" <span class='{note_cls}'>{E(c['note'])}</span>" if c.get("note") else ""
+    sub = f"<div class='muted small'>{E(c['sub'])}</div>" if c.get("sub") else ""
+    attr = f" class='{cls}'" if cls else ""
+    return f"<td{attr}>{_figure(c)}{note}{sub}</td>"
 
 
-def _ratio(v) -> str:
-    d = Decimal(str(v or 0))
-    d = d.to_integral_value() if d == d.to_integral_value() else d.normalize()
-    return format(d, "f")
+def _row(r: dict, note_cls: str = "muted small") -> str:
+    kind = f" class='{r['kind']}'" if r["kind"] else ""
+    return f"<tr{kind}>{''.join(_cell(c, note_cls) for c in r['cells'])}</tr>"
 
 
-_SMALL = {"a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the",
-          "to", "vs", "with"}
+def _head(t: dict) -> str:
+    th = lambda c: ("<th class='num'>" if c["num"] else "<th>") + f"{E(c['label'])}</th>"
+    return f"<thead><tr>{''.join(map(th, t['columns']))}</tr></thead>"
 
 
-def _title(text: str) -> str:
-    """Title Case for a heading taken from content (help text): capitalise each
-    word except short joining words, keeping words already capitalised."""
-    words = (text or "").split(" ")
-    return " ".join(
-        w if (w[:1].isupper() or (i and w.lower() in _SMALL)) else w[:1].upper() + w[1:]
-        for i, w in enumerate(words))
+def _body(t: dict, note_cls: str = "muted small") -> str:
+    return "<tbody>" + "".join(_row(r, note_cls) for r in t["rows"]) + "</tbody>"
 
 
-def _chip(o: dict, cls: str) -> str:
-    """A capability chip; its description (the engagement's own, editable) rides
-    as hover text on screen."""
-    desc = (o.get("description") or "").strip()
-    title = f" title=\"{E(desc, quote=True)}\"" if desc else ""
-    return f"<span class='chip {cls}'{title}>{E(o['name'])}</span>"
+def _table(t: dict, cls: str = "data", note_cls: str = "muted small") -> str:
+    return f"<table class='{cls}'>{_head(t) if t['columns'] else ''}{_body(t, note_cls)}</table>"
+
+
+def _foot(r: dict) -> str:
+    """A closing row of its own (each cell bold already where it matters)."""
+    return f"<tfoot><tr>{''.join(_cell(c) for c in r['cells'])}</tr></tfoot>"
+
+
+def _p(text: str, cls: str) -> str:
+    return f"<p class='{cls}'>{E(text)}</p>" if text else ""
+
+
+def _runs(runs: list[dict]) -> str:
+    return "".join(f"<b>{E(r['text'])}</b>" if r["bold"] else E(r["text"]) for r in runs)
+
+
+def _chips(label: str, found: list[dict], cls: str) -> str:
+    """Capability chips; a description (the engagement's own, editable) rides as
+    hover text on screen."""
+    if not found:
+        return ""
+    chip = lambda o: (f"<span class='chip {cls}'"
+                      + (f" title=\"{E(o['description'], quote=True)}\"" if o["description"] else "")
+                      + f">{E(o['name'])}</span>")
+    return f"<div class='label'>{E(label)}</div><div class='chips'>{''.join(map(chip, found))}</div>"
+
+
+def _ramp(r: dict | None) -> str:
+    if not r:
+        return ""
+    axis = f"<div class='zero' style='left:{r['zero']}%'></div>" if r["zero"] is not None else ""
+    rows = "".join(
+        f"<tr class='{'full' if x['full'] else ''}'><th>{E(x['label'])}</th>"
+        f"<td class='track'><div class='lane'>{axis}<div class='bar {x['tone']}' "
+        f"style='left:{x['left']}%;width:{x['width']}%'></div></div></td>"
+        f"<td class='num'>{_figure(x['amount'])}"
+        + (f"<span class='muted'> · {E(x['to_date'])}</span>" if x["to_date"] else "") + "</td></tr>"
+        for x in r["rows"])
+    return f"<div class='ramp-block'><h2>{E(r['title'])}</h2><table class='ramp'>{rows}</table></div>"
 
 
 def _cover_art(b: dict) -> str:
@@ -213,9 +183,8 @@ def build_html(eng: models.Engagement, result: dict, gaps: list[dict],
                                               licence_lines=(), tools=(), scenarios=()))
     ctx = _Context(eng, result, gaps, brand, prepared, interpreted)
     body = "".join([
-        ctx.footer("running-footer"), ctx.cover(), ctx.opportunity(), ctx.outcome_vendors(),
-        ctx.tool_inventory(),
-        ctx.today_costs(), ctx.persona_pages(), ctx.seat_differences(), ctx.sections(), ctx.mdr(),
+        ctx.footer("running-footer"), ctx.cover(), ctx.bottom_line(), ctx.outcomes(), ctx.tools(),
+        ctx.today(), ctx.groups(), ctx.seats(), ctx.sections(), ctx.mdr(),
         ctx.assumptions(), ctx.next_steps(), ctx.footer("screen-footer"),
     ])
     title = f"{eng.customer_name or 'Customer'} — Microsoft 365 TCO"
@@ -235,39 +204,15 @@ def build_pdf(eng: models.Engagement, result: dict, gaps: list[dict], brand: dic
 
 class _Context:
     def __init__(self, eng, result, gaps, brand, prepared, interpreted):
-        self.eng, self.result, self.brand, self.prepared = eng, result, brand, prepared
-        self.interp = interpreted
+        self.eng, self.brand, self.prepared = eng, brand, prepared
         self.logo = _image(brand.get("logo_data_url"))
-        self.rollup = result.get("rollup") or {}
-        self.h = self.rollup.get("headline") or {}
+        self.h = (result.get("rollup") or {}).get("headline") or {}
         self.months = int(self.h.get("horizon_months") or 0)
-        self.items = self.h.get("items") or []
-        self.scenarios = result.get("scenarios") or []
-        self.in_scope = [s for s in self.scenarios if s.get("in_scope")]
-        self.gaps = gaps
-        self.gaps_by_pid = {g["persona_id"]: g for g in gaps}
-        self.new_by_pid = {n["persona_id"]: n for n in result.get("new_outcomes") or []}
-        self.dropped_by_pid = {d["persona_id"]: d for d in result.get("dropped_capability") or []}
-        # Narratives by persona id; a narrative whose persona is gone matches no scenario.
+        # Narratives by persona id; a narrative whose persona is gone matches no group.
         self.narr_by_pid = {n["persona_id"]: n for n in result.get("narratives") or [] if n.get("persona_id")}
-        self.personas = {p.id: p for p in eng.personas}
-        self.products = {t.id: t for t in eng.third_party_products}
-        self.outcome_name = {o.id: o.name for o in eng.outcomes}
-        self.dispositions = [d for d in result.get("dispositions") or []
-                             if _f(d.get("effective_annual_cost")) or _f(d.get("residual_annual_cost"))]
-        # Each tool's ratified uses, for "Used for" — as the interpreter reads them.
-        self.tool_uses: dict[str, list[str]] = {
-            t.id: names for t in self.interp.tools
-            if (names := sorted(self.outcome_name[o] for o in t.delivered_outcome_ids
-                                if o in self.outcome_name))}
-        # A tool missing its cost, users or uses is left out of the document (§5) —
-        # the interpreter's `tool_incomplete` finding, the same one Review shows.
-        self.left_out_tools = {f.tool_id for f in self.interp.findings if f.code == "tool_incomplete"}
-        # Totals and groupings computed once for every readout (services/results.views).
-        self.views = result.get("views") or results_views(result)
-
-    def _tlabel(self, s) -> str:
-        return s.get("target_label") or s.get("target_sku_reference") or "—"
+        # What every section says, the same for the screen (services/readout_content).
+        self.content = ((result.get("views") or {}).get("readout")
+                        or readout_content.content(eng, interpreted, result, gaps))
 
     # ---- 1. Cover --------------------------------------------------------------
     def cover(self) -> str:
@@ -315,528 +260,88 @@ class _Context:
         )
 
     # ---- 2. The bottom line: the answer, why, and every group --------------------
-    def no_date_contracts(self) -> list[str]:
-        """The contracts with no renewal date, each once: the tool, the licence, or
-        the Microsoft agreement whose missing date times an amount."""
-        lic_names = {l.id: l.sku_reference for l in self.eng.current_licenses}
-        return sorted({
-            self.products[i["third_party_product_id"]].name
-            if i.get("third_party_product_id") in self.products
-            else lic_names.get(i.get("license_id")) or "the Microsoft agreement"
-            for i in self.items if i.get("date_missing")})
-
-    def opportunity(self) -> str:
-        """Minto: the governing sentence, the waterfall that proves it, then every
-        group. Every figure is the backend's (views.run_rate_parts, views.personas)."""
-        h, parts = self.h, self.views.get("run_rate_parts") or {}
-        rr = _f(parts.get("run_rate_annual", h.get("run_rate_annual")))
-        tools = _f(parts.get("tools_retired_annual"))
-        ms = _f(parts.get("microsoft_change_annual"))
-        svc = _f(parts.get("services_added_annual"))
-        pct = _f(parts.get("run_rate_pct_of_today"))
-        cls = "saved" if rr > 0 else "added"
-
-        # The governing sentence: what the customer does, and what it is worth.
-        if tools or ms:
-            gets = [f"Retire {_usd0(tools)} of tools"] if tools else []
-            if ms > 0:
-                gets.append(f"{'for' if tools else 'Spend'} {_usd0(ms)} more on Microsoft")
-            elif ms < 0:
-                gets.append(f"{'and spend' if tools else 'Spend'} {_usd0(-ms)} less on Microsoft")
-            if svc:
-                gets.append(f"plus {_usd0(svc)} of our services")
-            verdict = (f"{abs(pct):g}% less than today" if rr > 0 else
-                       f"{abs(pct):g}% more than today" if rr < 0 else "the same as today")
-            sentence = " ".join(gets) + f": {verdict}."
-        else:
-            sentence = ""
-        band = (
+    def bottom_line(self) -> str:
+        c = self.content["bottom_line"]
+        groups = f"<h2>{E(c['groups']['title'])}</h2>{_table(c['groups'])}" if c["groups"] else ""
+        return (
+            f"<section class='page opportunity'>{self._heading(c)}"
             "<div class='hero-band'>"
-            f"<div class='hero-figure {cls}'>{_usd0(abs(rr))}<span class='per'> a year</span></div>"
-            f"<div class='hero-word'>{E(sentence)}</div>"
-            f"<div class='hero-sub'>{_usd0(h.get('run_rate_horizon_amount'))} over {self.months} "
-            "months at full run rate</div></div>")
+            f"<div class='hero-figure {'saved' if c['saves'] else 'added'}'>{E(c['figure'])}"
+            f"<span class='per'> {E(c['per'])}</span></div>"
+            f"<div class='hero-word'>{E(c['sentence'])}</div>"
+            f"<div class='hero-sub'>{E(c['horizon'])}</div></div>"
+            f"{_table(c['waterfall'], 'ledger waterfall')}{_p(c['note'], 'caveat')}{groups}{_ramp(c['ramp'])}"
+            "</section>")
 
-        # The waterfall: today → what goes → what's added → with the plans → the
-        # changes outside the groups → each year (+ costs more, − saves).
-        def line(label, v, cls=""):
-            return f"<tr class='{cls}'><td>{label}</td><td class='num'>{v}</td></tr>"
+    def _heading(self, c: dict, level: str = "h1") -> str:
+        return (f"<div class='eyebrow'>{E(c['eyebrow'])}</div><{level}>{E(c['title'])}</{level}>"
+                + _p(c.get("lede", ""), "lede"))
 
-        rows = []
-        if self.in_scope:
-            rows.append(line("Today", _usd0(parts.get("today_annual")), "subtotal"))
-            if tools:
-                rows.append(line("Tools retired", _chg(-tools, 0)))
-            if ms:
-                rows.append(line("Microsoft", _chg(ms, 0)))
-            if svc:
-                rows.append(line("Our services", _chg(svc, 0)))
-            rows.append(line("With the plans", _usd0(parts.get("after_annual")), "subtotal"))
-        for label, key in (("Extra seats retired", "extra_seats_annual"),
-                           ("Duplicate tools, groups with no plan", "untouched_quick_wins_annual"),
-                           ("Unused licences dropped", "unused_annual")):
-            if abs(_f(parts.get(key))) >= 0.5:
-                rows.append(line(label, _chg(-_f(parts.get(key)), 0)))
-        rows.append(line("Each year", f"<b>{_chg(-rr, 0)}</b>", "total"))
-        waterfall = f"<table class='ledger waterfall'><tbody>{''.join(rows)}</tbody></table>"
-
-        notes = []
-        no_dates = self.no_date_contracts()
-        if self._ramp_is_flat():
-            notes.append("Full run rate from day one"
-                         + (f": no renewal date for {_count(len(no_dates))} "
-                            f"{_plural(len(no_dates), 'contract')}." if no_dates else "."))
-        assumed = sum(1 for lic in self.eng.licenses_in_scope if lic.source_tag == "ListPrice")
-        if assumed:
-            notes.append(f"List prices assumed for {_count(assumed)} "
-                         f"{_plural(assumed, 'licence')}.")
-        n_drop = len(self.result.get("dropped_capability") or [])
-        if n_drop:
-            notes.append(f"Includes capability trade-offs for {_count(n_drop)} "
-                         f"{_plural(n_drop, 'group')}.")
-        note = f"<p class='caveat'>{' '.join(notes)}</p>" if notes else ""
-        return (
-            "<section class='page opportunity'>"
-            "<div class='eyebrow'>Microsoft 365 · Licensing View</div>"
-            "<h1>The Bottom Line</h1>"
-            f"{band}{waterfall}{note}{self._groups_table()}{self._ramp()}"
-            "</section>"
-        )
-
-    def _groups_table(self) -> str:
-        """Every group today and after, per user per month (views.personas and
-        views.persona_totals). Nothing is added up here."""
-        rows = [v for v in self.views.get("personas") or [] if v["headcount"] > 0]
-        if not rows:
+    # ---- 3. Outcomes: who delivers what, today and with the plans ------------------
+    def outcomes(self) -> str:
+        """The three pillars (GUIDED_PLAN G28) in the practice's colours: what moves in
+        the accent, what stays in grey."""
+        c = self.content["outcomes"]
+        if not c:
             return ""
-        t = self.views["persona_totals"]
-        body = "".join(
-            f"<tr><td><b>{E(getattr(self.personas.get(v['persona_id']), 'name', '') or 'Group')}</b>"
-            f"<div class='muted small'>{E(v['plan']) if v['has_plan'] else 'No change'}</div></td>"
-            f"<td class='num'>{v['headcount']:,}</td>"
-            f"<td class='num'>{_usd2(v['today_per_user_monthly'])}</td>"
-            f"<td class='num'>{_usd2(v['after_per_user_monthly'])}</td>"
-            f"<td class='num'><b>{_chg(v['delta_per_user_monthly'], 2)}</b></td>"
-            f"<td class='num'>{_chg(v['delta_annual'], 0)}</td></tr>" for v in rows)
-        total = (f"<tr class='total'><td>Everyone</td><td class='num'>{t['headcount']:,}</td>"
-                 f"<td class='num'>{_usd2(t['today_per_user_monthly'])}</td>"
-                 f"<td class='num'>{_usd2(t['after_per_user_monthly'])}</td>"
-                 f"<td class='num'>{_chg(t['delta_per_user_monthly'], 2)}</td>"
-                 f"<td class='num'>{_chg(t['delta_annual'], 0)}</td></tr>")
+        primary = self.brand.get("primary") or "#0f2a44"
+        accent, grey = self.brand.get("accent") or "#1a6fe0", "#b8c0cc"
+        fills = {"microsoft": (primary, "#ffffff", primary), "goes": ("#ffffff", "#9aa3b2", "#d5dbe5"),
+                 "stays": ("#f3f6fb", "#1b2433", "#d5dbe5")}
+        pic = c["picture"]
+        svg = [f"<path d='{x['d']}' fill='none' stroke='{accent if x['moves'] else grey}' "
+               f"stroke-width='{x['width']}' stroke-opacity='{x['opacity']}'/>" for x in pic["lines"]]
+        svg += [f"<circle cx='{x['x']}' cy='{x['y']}' r='4' fill='{accent}'/>" for x in pic["dots"]]
+        svg += [f"<rect x='{x['x']}' y='{x['y']}' width='{x['w']}' height='{x['h']}' rx='{x['h'] / 2}' fill='{accent}'/>"
+                f"<text x='{x['x'] + 9}' y='{x['y'] + 13.5}' font-size='8.5' font-weight='600' fill='#ffffff'>"
+                f"{E(x['label'])}</text>" for x in pic["pills"]]
+        for x in pic["boxes"]:
+            fill, ink, line = fills[x["kind"]]
+            svg.append(
+                f"<rect x='{x['x']}' y='{x['y']}' width='{x['w']}' height='{x['h']}' rx='4' fill='{fill}' stroke='{line}'/>"
+                f"<text x='{x['x'] + 8}' y='{x['y'] + 13}' font-size='9.5' font-weight='600' fill='{ink}'>"
+                f"{E(x['label'])}</text>"
+                f"<text x='{x['x'] + 8}' y='{x['y'] + 25}' font-size='8.5' fill='{ink}'>{E(x['sub'])}</text>")
+        heads = "".join(f"<span>{E(x)}</span>" for x in c["heads"])
         return (
-            "<h2>Per User, per Month</h2>"
-            "<table class='data'><thead><tr><th>Group</th><th class='num'>People</th>"
-            "<th class='num'>Today</th><th class='num'>Future</th>"
-            "<th class='num'>Change</th><th class='num'>Per year</th></tr></thead>"
-            f"<tbody>{body}{total}</tbody></table>")
+            f"<section class='page outcomes'>{self._heading(c)}<div class='flow-heads three'>{heads}</div>"
+            f"<svg class='vendor-flow' viewBox='-1 -1 {pic['width'] + 2} {pic['height'] + 2}' width='100%' "
+            f"xmlns='http://www.w3.org/2000/svg' role='img' aria-label='{E(c['alt'], quote=True)}'>{''.join(svg)}</svg>"
+            f"{_p(c['note'], 'note')}</section>")
 
-    def _ramp_is_flat(self) -> bool:
-        """Every year is the full run rate: the ramp would say nothing."""
-        rr = _f(self.h.get("run_rate_annual"))
-        return all(_f(y["amount"]) == rr for y in self.h.get("years") or [])
+    # ---- 4. The tools, and what each person costs today ------------------------------
+    def tools(self) -> str:
+        c = self.content["tools"]
+        return (f"<section class='page'>{self._heading(c)}{_table(c['table'])}{_p(c['note'], 'note')}</section>"
+                if c else "")
 
-    def _ramp(self) -> str:
-        h = self.h
-        years = h.get("years") or []
-        if not years or self._ramp_is_flat():
-            return ""
-        rr = _f(h.get("run_rate_annual"))
-        rows = [(f"Year {y['year']}", _f(y["amount"]), _f(y["cumulative"])) for y in years]
-        rows.append(("Full run rate", rr, None))
-        # Bars grow from a shared zero line: a net cost to its left, a saving to
-        # its right, both on one scale.
-        neg = max([-v for _, v, _ in rows if v < 0] + [0.0])
-        span = (neg + max([v for _, v, _ in rows if v > 0] + [0.0])) or 1.0
-        zero = round(neg / span * 100, 1)
-        axis = f"<div class='zero' style='left:{zero}%'></div>" if neg else ""
-        out = []
-        for label, v, cum in rows:
-            width = max(round(abs(v) / span * 100, 1), 0.5 if v else 0)
-            left = zero if v >= 0 else round(zero - width, 1)
-            to_date = (f"<span class='muted'> · {_amt(cum, cls=False)} to date</span>"
-                       if cum is not None else "")
-            out.append(
-                f"<tr class='{'full' if cum is None else ''}'><th>{label}</th>"
-                f"<td class='track'><div class='lane'>{axis}<div class='bar {'pos' if v >= 0 else 'neg'}' "
-                f"style='left:{left}%;width:{width}%'></div></div></td>"
-                f"<td class='num'>{_amt(v)}{to_date}</td></tr>")
-        return (
-            "<div class='ramp-block'><h2>As Contracts Renew</h2>"
-            f"<table class='ramp'>{''.join(out)}</table></div>")
-
-    # ---- 2b. Outcomes: who delivers what, today and with the plans ---------------
-    def outcome_vendors(self) -> str:
-        """Three pillars (views.outcome_vendors, GUIDED_PLAN G28): each outcome a third
-        party delivers; the third-party vendors that deliver them today; and who
-        delivers them with the plans. Vendor boxes are as tall as their yearly spend.
-        What moves to Microsoft is at the top and converges on one point; what stays
-        is at the bottom, unchanged."""
-        v = self.views.get("outcome_vendors") or {}
-        rows = v.get("rows") or []
-        if not rows or not self.in_scope:
-            return ""
-        MS = "Microsoft"
-        b = self.brand
-        primary, accent = b.get("primary") or "#0f2a44", b.get("accent") or "#1a6fe0"
-        grey = "#b8c0cc"
-        spend_t, spend_a = v.get("spend_today") or {}, v.get("spend_after") or {}
-        unnamed = set(v.get("vendor_not_entered") or [])
-        name = lambda o: self.outcome_name.get(o, o)
-        cut = lambda t, n: t if len(t) <= n else t[:n - 1] + "…"
-
-        def pill_label(text: str) -> str:
-            """Fit a pill: drop a trailing "(…)", else use it when it's an abbreviation."""
-            if len(text) <= 34:
-                return text
-            if text.endswith(")") and " (" in text:
-                head, abbr = text[:text.rindex(" (")], text[text.rindex("(") + 1:-1]
-                return head if len(head) <= 34 else (abbr if len(abbr) <= 12 else cut(head, 34))
-            return cut(text, 34)
-
-        # Who each outcome leaves today (third parties only) and where it lands.
-        third = lambda vs: [x for x in vs if x != MS]
-        # An outcome moves when a third-party vendor that delivers it today goes.
-        moves = lambda r: any(x not in r["after"] for x in third(r["today"]))
-        to_ms = lambda r: MS in r["after"] and moves(r)
-
-        # Middle: today's third-party vendors, those that go to Microsoft first.
-        flows = [f for f in v.get("flows") or [] if f["from"] != MS]
-        goes = lambda x: any(f["from"] == x and f["to"] != x for f in flows)
-        stays = lambda x: any(f["from"] == x and f["to"] == x for f in flows)
-        mids = []
-        for r in rows:
-            for x in third(r["today"]):
-                if x not in mids:
-                    mids.append(x)
-        mids.sort(key=lambda x: (not goes(x), stays(x)))
-        # Outcomes in the order of the vendor they leave, those moving to Microsoft
-        # first, so lines cross as little as they can.
-        first = lambda r: min((mids.index(x) for x in third(r["today"])), default=len(mids))
-        rows = sorted(rows, key=lambda r: (not to_ms(r), not moves(r), first(r), name(r["outcome_id"])))
-        rights = [MS] if any(f["to"] == MS for f in flows) or MS in {a for r in rows for a in r["after"]} else []
-        rights += [x for r in rows for x in r["after"] if x != MS and x not in mids]
-        rights += [x for x in mids if stays(x)]
-        rights = list(dict.fromkeys(rights))
-
-        # Geometry: outcome pills set the height; vendor boxes share one $/px scale.
-        width, pill_w, pill_h = 640, 196, 20
-        mid_x, mid_w, right_x = 258, 150, 470
-        right_w = width - right_x
-        # Fill the page: the outcomes spread over about 460px, 28–46px apart.
-        pitch = min(max(460 / len(rows), 28), 46)
-        pill_gap = pitch - pill_h
-        height = len(rows) * pitch - pill_gap
-        box_gap, min_h = 10, 30
-        total = max(sum(spend_t.get(x, 0) for x in mids), sum(spend_a.get(x, 0) for x in rights), 1)
-
-        def stack(names, spend):
-            avail = height - box_gap * (len(names) - 1)
-            scale = max(avail, len(names) * min_h) / total
-            out, y = {}, 0.0
-            for x in names:
-                h = max(spend.get(x, 0) * scale, min_h)
-                out[x] = (y, h)
-                y += h + box_gap
-            return out, y - box_gap
-        mid_box, mid_h = stack(mids, spend_t)
-        right_box, right_h = stack(rights, spend_a)
-
-        # Line each middle block up with where it ends: the vendors consolidating
-        # into one block are stacked as a group centred on it; a vendor that stays
-        # (even partly) is centred on its own block, at the bottom.
-        def lands(x):
-            if x in right_box and stays(x):
-                return x
-            out = [f for f in flows if f["from"] == x and f["to"] in right_box]
-            return max(out, key=lambda f: (f["to"] == MS, f["outcomes"]))["to"] if out else x
-        placed, cursor = {}, 0.0
-        for t in rights:
-            group = [x for x in mids if lands(x) == t]
-            if not group:
-                continue
-            group_h = sum(mid_box[x][1] for x in group) + box_gap * (len(group) - 1)
-            ty, th = right_box[t]
-            y = max(ty + th / 2 - group_h / 2, cursor)
-            for x in group:
-                placed[x] = (y, mid_box[x][1])
-                y += mid_box[x][1] + box_gap
-            cursor = y
-        for x in mids:                      # anything that lands nowhere drawn: below
-            if x not in placed:
-                placed[x] = (cursor, mid_box[x][1])
-                cursor += mid_box[x][1] + box_gap
-        mid_box = placed
-        mid_h = max((y + h for y, h in mid_box.values()), default=0)
-        height = max(height, mid_h, right_h)
-
-        svg = []
-        pill_y = {r["outcome_id"]: k * pitch for k, r in enumerate(rows)}
-        # Outcome → today's vendor: one line per pair, spread down the vendor's box.
-        slots = {x: [] for x in mids}
-        for r in rows:
-            for x in third(r["today"]):
-                slots[x].append(r)
-        for x, rs in slots.items():
-            y0, h = mid_box[x]
-            for k, r in enumerate(rs):
-                y1 = pill_y[r["outcome_id"]] + pill_h / 2
-                y2 = y0 + h * (k + 1) / (len(rs) + 1)
-                c = accent if moves(r) else grey
-                svg.append(f"<path d='M{pill_w},{y1} C{pill_w + 30},{y1} {mid_x - 30},{y2} {mid_x},{y2}' "
-                           f"fill='none' stroke='{c}' stroke-width='1.5' stroke-opacity='0.8'/>")
-        # Outcomes no third party delivers today run straight to where they land.
-        for r in rows:
-            if not third(r["today"]):
-                for a in r["after"]:
-                    if a in right_box:
-                        y1 = pill_y[r["outcome_id"]] + pill_h / 2
-                        y2 = right_box[a][0] + right_box[a][1] / 2
-                        svg.append(f"<path d='M{pill_w},{y1} C{(pill_w + right_x) / 2},{y1} "
-                                   f"{(pill_w + right_x) / 2},{y2} {right_x},{y2}' fill='none' "
-                                   f"stroke='{accent}' stroke-width='1.5' stroke-opacity='0.8'/>")
-        # Today's vendor → with the plans: everything going to one vendor meets at
-        # one point on its left edge — the simplification, drawn.
-        for f in flows:
-            if f["from"] not in mid_box or f["to"] not in right_box:
-                continue
-            y0, h = mid_box[f["from"]]
-            ry, rh = right_box[f["to"]]
-            y1, y2 = y0 + h / 2, ry + rh / 2
-            c = accent if f["to"] != f["from"] else grey
-            w = min(1.5 + 1.2 * f["outcomes"], 8)
-            sx = mid_x + mid_w
-            svg.append(f"<path d='M{sx},{y1} C{(sx + right_x) / 2},{y1} {(sx + right_x) / 2},{y2} {right_x},{y2}' "
-                       f"fill='none' stroke='{c}' stroke-width='{w:.1f}' stroke-opacity='0.7'/>")
-            if f["to"] != f["from"]:
-                svg.append(f"<circle cx='{right_x}' cy='{y2}' r='4' fill='{accent}'/>")
-
-        for r in rows:
-            y = pill_y[r["outcome_id"]]
-            svg.append(f"<rect x='0' y='{y}' width='{pill_w}' height='{pill_h}' rx='{pill_h / 2}' fill='{accent}'/>"
-                       f"<text x='9' y='{y + 13.5}' font-size='8.5' font-weight='600' fill='#ffffff'>"
-                       f"{E(pill_label(name(r['outcome_id'])))}</text>")
-
-        def box(x, y, w, h, label, amount, ms=False, gone=False, was=None):
-            fill, ink, line = ((primary, "#ffffff", primary) if ms else
-                               ("#ffffff", "#9aa3b2", "#d5dbe5") if gone else ("#f3f6fb", "#1b2433", "#d5dbe5"))
-            sub = f"{_usd0(amount)} / yr" + (f" · today {_usd0(was)}" if was is not None else "")
-            label = label + ("*" if label in unnamed else "")
-            return (f"<rect x='{x}' y='{y}' width='{w}' height='{h}' rx='4' fill='{fill}' stroke='{line}'/>"
-                    f"<text x='{x + 8}' y='{y + 13}' font-size='9.5' font-weight='600' fill='{ink}'>"
-                    f"{E(label if len(label) <= 26 else cut(label.rstrip('*'), 25) + label[len(label.rstrip('*')):])}</text>"
-                    f"<text x='{x + 8}' y='{y + 25}' font-size='8.5' fill='{ink}'>{E(sub)}</text>")
-        for x in mids:
-            y, h = mid_box[x]
-            svg.append(box(mid_x, y, mid_w, h, x, spend_t.get(x, 0), gone=x not in right_box))
-        for x in rights:
-            y, h = right_box[x]
-            svg.append(box(right_x, y, right_w, h, x, spend_a.get(x, 0), ms=x == MS,
-                           was=spend_t.get(x) if x == MS else None))
-
-        drawing = (f"<svg class='vendor-flow' viewBox='-1 -1 {width + 2} {height + 2}' width='100%' "
-                   f"xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Each outcome, the vendors "
-                   f"that deliver it today, and who delivers it with the plans'>{''.join(svg)}</svg>")
-        n_from = len(mids) + (1 if MS in (v.get("vendors_today") or []) else 0)
-        n_to = len(rights)
-        return (
-            "<section class='page outcomes'><div class='eyebrow'>Outcomes</div>"
-            f"<h1>{_count(n_from).capitalize()} {_plural(n_from, 'Vendor')} Become {_count(n_to).capitalize()}</h1>"
-            "<p class='lede'>What moves to Microsoft is at the top; what stays is at the bottom. "
-            "Box height is yearly spend.</p>"
-            "<div class='flow-heads three'><span>Outcome</span><span>Today</span>"
-            f"<span>With the plans</span></div>{drawing}"
-            + ("<p class='note'>* Tool name: vendor not entered.</p>" if unnamed & (set(mids) | set(rights))
-               else "")
-            + "</section>")
-
-    # ---- 3. Third-party tool inventory -----------------------------------------
-    def tool_inventory(self) -> str:
-        """Every third-party tool: the users it covers, its price per user per month
-        (D32; a managed tool's managed part included) and the outcomes it covers —
-        as the interpreter reads them."""
-        from tco_engine.interpret import MANAGED_PREFIX
-
-        by_id = {t.id: t for t in self.interp.tools}
-        # Out of scope (D33) is in no figure: named once in the appendix instead.
-        tools = [t for t in self.interp.tools if not t.managed_share_of and t.comparison != "OutOfScope"]
-        if not tools:
-            return ""
-        names = {p.id: p.name for p in self.eng.personas}
-        everyone = set(names)
-
-        def row(t):
-            share = by_id.get(MANAGED_PREFIX + t.id)
-            per_user = t.cost_per_person + (share.cost_per_person if share else 0)
-            annual = t.effective_annual_cost + (share.effective_annual_cost if share else 0)
-            outs = set(t.delivered_outcome_ids) | (set(share.delivered_outcome_ids) if share else set())
-            uses = sorted(self.outcome_name[o] for o in outs if o in self.outcome_name)
-            # Who has it, in the fewest words: all, the groups, or all but a few.
-            has = [p for p in names if p in set(t.applies_to)]
-            lacks = [p for p in names if p not in set(t.applies_to)]
-            if t.assumed or (not lacks and len(names) > 1):
-                held = "All groups"
-            elif has and len(lacks) < len(has) and len(names) > 2:
-                held = "All groups except " + ", ".join(names[p] for p in lacks)
-            else:
-                held = ", ".join(names[p] for p in has) or "No group"
-            note = ""
-            # A managed tool shows its full price, marked; the footnote says what share
-            # counts as software Microsoft can replace (G14, ENGINE_SPEC 6.5).
-            star = "*" if share else ""
-            if share:
-                managed_pcts.add(_pct(t.tooling_pct))
-            if t.id in self.left_out_tools:
-                note += " · left out: no cost or users"
-            does = ("No Microsoft equivalent" if t.comparison == "NoMicrosoftEquivalent"
-                    else ", ".join(uses) or "Uses not confirmed")
-            return (annual, f"<tr><td><b>{E(t.name)}</b><div class='muted small'>{E(held)}{note}</div></td>"
-                    f"<td class='num'>{t.people_covered:,}</td>"
-                    f"<td class='num'>{_usd0(annual)}{star}</td>"
-                    f"<td class='num'>{_usd2(_f(per_user) / 12)}{star}</td>"
-                    f"<td>{E(does)}</td></tr>")
-
-        managed_pcts: set[str] = set()
-        rows = sorted((row(t) for t in tools), key=lambda x: -_f(x[0]))
-        body = "".join(r for _, r in rows)
-        total = sum(_f(a) for a, _ in rows)
-        foot = ""
-        if managed_pcts:
-            share = " or ".join(sorted(managed_pcts))
-            foot = (f"<p class='note'>* Managed service, full price. {share} is the software Microsoft "
-                    "can replace; the rest is the provider's management, which stays unless a managed "
-                    "service replaces it.</p>")
-        return (
-            "<section class='page'><div class='eyebrow'>Today</div>"
-            "<h1>Your Third-Party Tools</h1>"
-            "<p class='lede'>Every tool in this review: its users, its cost, and what it does.</p>"
-            "<table class='data'><thead><tr><th>Tool</th><th class='num'>Users</th>"
-            "<th class='num'>Per year</th>"
-            "<th class='num'>Per user / mo</th><th>Outcomes it covers</th></tr></thead>"
-            f"<tbody>{body}<tr class='total'><td>All third-party tools</td><td></td>"
-            f"<td class='num'>{_usd0(total)}</td><td></td><td></td></tr></tbody></table>{foot}</section>")
-
-    # ---- 3b. What each person costs today ---------------------------------------
-    def today_costs(self) -> str:
-        """Each group's all-in cost today, per person per month: its share of its
-        Microsoft licences and of every tool it has — the interpreter's baselines and
-        summary, the same figures as the guided "what each person costs you today"
-        screen (GUIDED_PLAN G3). Nothing is added up here."""
-        rows = [b for b in self.interp.baselines if b.headcount > 0]
-        if not rows:
-            return ""
-        s = self.interp.summary
-        body = "".join(
-            f"<tr><td>{E(getattr(self.personas.get(b.persona_id), 'name', '') or 'Group')}</td>"
-            f"<td class='num'>{b.headcount:,}</td>"
-            f"<td class='num'>{_usd2(b.microsoft_per_user_monthly)}</td>"
-            f"<td class='num'>{_usd2(b.tools_per_user_monthly)}</td>"
-            f"<td class='num'><b>{_usd2(b.per_user_monthly)}</b></td>"
-            f"<td class='num'>{_usd(b.total_annual)}</td></tr>" for b in rows)
-        total = (f"<tr class='total'><td>Everyone</td><td class='num'>{int(s['groups_headcount']):,}</td>"
-                 f"<td class='num'>{_usd(s['baseline_microsoft_annual'])} / yr</td>"
-                 f"<td class='num'>{_usd(s['baseline_tools_annual'])} / yr</td>"
-                 f"<td class='num'>{_usd2(s['baseline_per_user_monthly'])}</td>"
-                 f"<td class='num'>{_usd(s['baseline_total_annual'])}</td></tr>")
-        standing = _f(s.get("standing_annual"))
-        note = (f"<p class='muted small'>Plus {_usd(standing)} a year for tool seats held by people "
-                "outside these groups.</p>") if standing > 0 else ""
-        return (
-            "<section class='page'><div class='eyebrow'>Today</div>"
-            "<h1>What Each Person Costs Today</h1>"
-            "<p class='lede'>Each group's share of its Microsoft licences and of every tool it has, "
-            "per person per month.</p>"
-            "<table class='data'><thead><tr><th>Group</th><th class='num'>People</th>"
-            "<th class='num'>Microsoft</th><th class='num'>Other tools</th>"
-            "<th class='num'>Per user / mo</th><th class='num'>Per year</th></tr></thead>"
-            f"<tbody>{body}{total}</tbody></table>{note}</section>")
+    def today(self) -> str:
+        c = self.content["today"]
+        return (f"<section class='page'>{self._heading(c)}{_table(c['table'])}{_p(c['note'], 'muted small')}</section>"
+                if c else "")
 
     # ---- 5. One page per group --------------------------------------------------
-    def persona_pages(self) -> str:
-        return "".join(self._persona(s) for s in self.in_scope)
+    def groups(self) -> str:
+        return "".join(self._group(g) for g in self.content["groups"])
 
-    def _persona(self, s) -> str:
+    def _group(self, g: dict) -> str:
         """Today's spend → our recommendation (what moves, and to what) → future spend
-        (why each tool stays) → the change. Per user per month (views.persona_ledgers)."""
-        pid = s["persona_id"]
-        led = (self.views.get("persona_ledgers") or {}).get(pid)
-        if not led:
-            return ""
-        p = self.personas.get(pid)
-        desc = (p.description or "").strip() if p is not None else ""
-        head = (
-            "<div class='persona-head'><div class='eyebrow'>Group</div>"
-            f"<h1>{E(s['persona_name'])}</h1>"
-            f"<div class='persona-meta'>{s['headcount']:,} people"
-            + (f" · {E(desc)}" if desc else "") + "</div></div>")
-        plan = self._tlabel(s)
-        names = lambda ids: ", ".join(_short(self.outcome_name.get(o, o)) for o in ids)
+        (why each tool stays) → the change."""
+        ledger = lambda t: f"<h3>{E(t['title'])}</h3>{_table(t, 'data compact')}"
+        moves = _table(g["moves"], "data compact moves") if g["moves"] else ""
+        chips = (_chips(g["gains_label"], g["gains"], "new")
+                 + _chips(g["gives_up_label"], g["gives_up"], "drop"))
+        tone = g["change"].get("tone", "")
+        return (
+            "<section class='page persona'>"
+            f"<div class='persona-head'>{self._heading(g)}<div class='persona-meta'>{E(g['meta'])}</div></div>"
+            f"{self._narrative(g['persona_id'])}{ledger(g['today'])}<h3>{E(g['recommendation'])}</h3>{moves}"
+            f"{ledger(g['after'])}<div class='impact'><div class='change-figure {tone}'>{_figure(g['change'])} "
+            f"<span class='per'>{E(g['change_per'])}{_figure(g['change_annual'])}{E(g['change_annual_per'])}</span>"
+            "</div></div>" + (f"<div class='capabilities'>{chips}</div>" if chips else "") + "</section>")
 
-        def why(r):
-            if r.get("no_equivalent"):
-                return "stays: no Microsoft equivalent"
-            if r.get("managed_only"):
-                return "stays: only a managed service replaces it"
-            if r.get("in_no_plan"):
-                return "stays: no Microsoft 365 plan includes it"
-            if r.get("missing_outcome_ids"):
-                return f"stays: {names(r['missing_outcome_ids'])} not in the plan"
-            if r.get("unanswered"):
-                return "stays: uses not confirmed"
-            return ""
-
-        def ledger(title, rows, total_label, total_pm, total_yr):
-            def note(r):
-                text = why(r) if r["kind"] == "tool" and not r.get("goes", True) else ""
-                return f" <span class='muted small'>· {E(text)}</span>" if text else ""
-            body = "".join(
-                f"<tr><td>{E(r['name'])}{note(r)}</td><td class='num'>{_usd2(r['per_user_monthly'])}</td>"
-                f"<td class='num muted'>{_usd0(r['annual'])}</td></tr>" for r in rows)
-            return (f"<h3>{title}</h3><table class='data compact'><thead><tr><th></th>"
-                    "<th class='num'>Per user / mo</th><th class='num'>Per year</th></tr></thead>"
-                    f"<tbody>{body}<tr class='total'><td>{total_label}</td>"
-                    f"<td class='num'>{_usd2(total_pm)}</td><td class='num'>{_usd0(total_yr)}</td></tr>"
-                    "</tbody></table>")
-
-        today = ledger("Today", led["today"], "Today", led["today_per_user_monthly"], led["today_annual"])
-        moved = led.get("moved") or []
-        moves = ""
-        if moved:
-            # When the plan delivers everything that moves, it is named once, above.
-            by_plan = all(m["after"] == [plan] for m in moved)
-            moves = ("<table class='data compact moves'><thead><tr><th>Moves to "
-                     + (E(plan) if by_plan else "Microsoft or our services") + "</th><th>From</th>"
-                     + ("" if by_plan else "<th>To</th>") + "</tr></thead><tbody>" + "".join(
-                         f"<tr><td>{E(self.outcome_name.get(m['outcome_id'], m['outcome_id']))}</td>"
-                         f"<td>{E(', '.join(m['today']))}</td>"
-                         + ("" if by_plan else f"<td>{E(', '.join(m['after']))}</td>") + "</tr>"
-                         for m in moved) + "</tbody></table>")
-        rec = f"<h3>Recommendation: {E(plan)}</h3>{moves}"
-        future = ledger("With the Plan", led["after"], "With the plan", led["after_per_user_monthly"],
-                        led["after_annual"])
-        d_pm, d_yr = led["delta_per_user_monthly"], led["delta_annual"]
-        change = (
-            f"<div class='impact'><div class='change-figure {'pos' if d_pm < 0 else ''}'>"
-            f"{_chg(d_pm, 2)} <span class='per'>per user per month · {_chg(d_yr, 0)} a year</span>"
-            "</div></div>")
-        return (f"<section class='page persona'>{head}{self._narrative(s)}"
-                f"{today}{rec}{future}{change}{self._capabilities(pid)}</section>")
-
-    def _capabilities(self, pid) -> str:
-        """Only what the customer confirmed: capabilities gained, and any the plan
-        gives up. Nothing about what couldn't be read — that is for the team."""
-        new = (self.new_by_pid.get(pid) or {}).get("outcomes") or []
-        dropped = (self.dropped_by_pid.get(pid) or {}).get("outcomes") or []
-        parts = []
-        if new:
-            parts.append("<div class='label'>Gains</div><div class='chips'>"
-                         + "".join(_chip(o, "new") for o in new) + "</div>")
-        if dropped:
-            parts.append("<div class='label'>Gives up (confirm not needed)</div><div class='chips'>"
-                         + "".join(_chip(o, "drop") for o in dropped) + "</div>")
-        return f"<div class='capabilities'>{''.join(parts)}</div>" if parts else ""
-
-    def _narrative(self, s) -> str:
-        n = self.narr_by_pid.get(s["persona_id"])
+    def _narrative(self, persona_id: str) -> str:
+        n = self.narr_by_pid.get(persona_id)
         if not n or not any(n.get(k) for k in ("today", "whats_new", "value")):
             return ""
         body = "".join(f"<p><b>{label}</b> {E(n[key])}</p>"
@@ -845,220 +350,48 @@ class _Context:
         return f"<div class='narrative'>{body}</div>"
 
     # ---- 6. Where seats and people differ ----------------------------------------
-    def seat_differences(self) -> str:
-        """Each tool and licence whose seats differ from its groups' people, what
-        that means, and how far these figures sit from what is bought (D32) —
-        reported from the answers given in the GUI, never asked."""
-        v = self.views.get("seat_differences") or {}
-        rows = v.get("rows") or []
-        if not rows:
-            return ""
-        def what(r):
-            n, a = f"{r['extra_seats']:,}", _usd0(r["extra_annual"])
-            return {
-                "retired": f"{n} extra seats go with it: saves {_usd0(r['retired_annual'])}",
-                "waiting": f"{n} extra seats stay until every group moves off it ({a})",
-                "kept": f"{n} seats for people outside these groups stay ({a})",
-                "assumed_kept": f"{n} extra seats, not confirmed: counted as staying ({a})",
-                "carried_forward": f"{n} seats outside any group, carried forward ({a})",
-                "short": (f"{r['people'] - r['seats']:,} people over the seats, priced per user: "
-                          f"{_chg(r['difference_annual'], 0)} vs the bill"),
-            }[r["state"]]
-        body = "".join(
-            f"<tr><td><b>{E(r['name'])}</b></td><td class='num'>{r['seats']:,}</td>"
-            f"<td class='num'>{r['people']:,}</td><td>{what(r)}</td></tr>" for r in rows)
-        diff = _f(v.get("difference_annual"))
-        close = (f"<p class='note'>These figures are {_usd0(abs(diff))} a year "
-                 f"{'above' if diff > 0 else 'below'} what you buy, from the people over the seats.</p>"
-                 if abs(diff) >= 0.5 else "")
-        return (
-            "<section class='block keep'><div class='eyebrow'>Method</div>"
-            "<h2>Where Seats and People Differ</h2>"
-            "<p class='lede'>We price every person per user, so these never move a group's figures.</p>"
-            "<table class='data'><thead><tr><th>Tool or licence</th><th class='num'>Seats</th>"
-            "<th class='num'>People</th><th>What it means</th></tr></thead>"
-            f"<tbody>{body}</tbody></table>{close}</section>")
+    def seats(self) -> str:
+        c = self.content["seats"]
+        return (f"<section class='block keep'>{self._heading(c, 'h2')}{_table(c['table'])}{_p(c['note'], 'note')}"
+                "</section>" if c else "")
 
-    # ---- 6. Third-party tools --------------------------------------------------
+    # ---- 7. Our services ---------------------------------------------------------
     def sections(self) -> str:
-        """The result in sections (GUIDED_PLAN G15): Microsoft 365 and each kind of
-        practice service, as `views.sections` computes them. Shown only when a
-        practice service is in the future state."""
-        v = self.views.get("sections") or {}
-        rows = v.get("sections") or []
-        if len(rows) < 2:
+        c = self.content["sections"]
+        if not c:
             return ""
-        label = {"Microsoft": "Microsoft 365", "ManagedSecurity": "Managed security",
-                 "Calling": "Calling", "Other": "Other services"}
-        body = "".join(
-            f"<tr><td><b>{E(label.get(x['key'], x['key']))}</b>"
-            + (f"<div class='muted small'>{E(', '.join(x['services']))}</div>" if x["services"] else "")
-            + f"</td><td class='num'>{_usd0(x['cost_after'])}</td><td class='num'>{_usd0(x['retired_total'])}</td>"
-            f"<td class='num'>{_amt(-x['change_annual'])}</td></tr>" for x in rows)
-        managed = _f(v.get("managed_share_retired_annual"))
-        note = (f"<p class='muted small'>Managed security includes {_usd0(managed)} a year of the managed part of "
-                "today's provider price, which only a managed service can replace.</p>") if managed else ""
-        return (
-            "<section class='block keep'><div class='eyebrow'>By section</div><h1>Microsoft 365 and Our Services</h1>"
-            "<table class='data'><thead><tr><th>Section</th><th class='num'>Cost after / yr</th>"
-            "<th class='num'>Retires / yr</th><th class='num'>Saving / yr</th></tr></thead>"
-            f"<tbody>{body}</tbody><tfoot><tr><td><b>Combined</b></td><td></td><td></td>"
-            f"<td class='num'><b>{_amt(-_f(v.get('combined_change_annual')))}</b></td></tr></tfoot></table>"
-            f"{note}</section>")
+        return (f"<section class='block keep'>{self._heading(c)}<table class='data'>{_head(c['table'])}"
+                f"{_body(c['table'])}{_foot(c['total'])}</table>{_p(c['note'], 'muted small')}</section>")
 
     def mdr(self) -> str:
-        """"Replacing your MDR" (G14, G13a), as `views.mdr` computes it: today's
-        managed tools and what the move retires of each, then the managed security
-        services that replace them and what they cost."""
-        v = self.views.get("mdr")
-        if not v:
+        c = self.content["mdr"]
+        if not c:
             return ""
-        names = {o.id: o.name for o in self.eng.outcomes}
-        tools = "".join(
-            f"<tr><td><b>{E(t['name'])}</b><div class='muted small'>Delivers "
-            f"{E(', '.join(names[o] for o in t['outcome_ids'] if o in names))}</div></td>"
-            f"<td class='num'>{_usd0(t['today_annual'])}</td><td class='num'>{_usd0(t['retired_annual'])}</td></tr>"
-            for t in v["tools"])
-        svcs = "".join(
-            f"<tr><td><b>{E(x['name'])}</b><div class='muted small'>"
-            + (f"Quoted for {x['users_covered']:,} users; " if x.get("users_covered") is not None else "")
-            + f"{x['people']:,} people get it · {_usd(x['per_user_monthly'])} per user per month</div></td>"
-            f"<td></td><td class='num'>{_usd0(x['annual'])}</td></tr>" for x in v["services"])
-        return (
-            "<section class='block keep'><div class='eyebrow'>Managed security</div><h1>Replacing Your MDR</h1>"
-            "<p class='lede'>Microsoft 365 replaces the software; the managed service replaces the people who "
-            "watch and respond around the clock.</p>"
-            "<table class='data'><thead><tr><th>Today</th><th class='num'>Costs today / yr</th>"
-            f"<th class='num'>Retired / yr</th></tr></thead><tbody>{tools}</tbody>"
-            "<thead><tr><th>After, with Microsoft 365</th><th></th><th class='num'>Costs / yr</th></tr></thead>"
-            f"<tbody>{svcs}</tbody><tfoot><tr><td><b>Saving</b> <span class='muted small'>(the Microsoft 365 "
-            f"plans are in their own section)</span></td><td></td><td class='num'><b>{_amt(-_f(v['change_annual']))}</b></td></tr>"
-            "</tfoot></table></section>")
+        return (f"<section class='block keep'>{self._heading(c)}<table class='data'>"
+                f"{_head(c['today'])}{_body(c['today'])}{_head(c['after'])}{_body(c['after'])}"
+                f"{_foot(c['total'])}</table></section>")
 
-    # ---- What each persona holds, as the interpreter reads it ---------------------
-    def licence_prices(self, licence_id: str) -> tuple[float, float]:
-        """(effective, list) price per seat per year — the interpreter's."""
-        il = self.interp.licence(licence_id)
-        return _f(il.effective_price_annual), _f(il.list_price_annual)
-
-    # ---- 7. Assumptions, timing, method ------------------------------------------
+    # ---- 8. Assumptions, timing, method ------------------------------------------
     def assumptions(self) -> str:
-        eng, parts = self.eng, []
-        if eng.licenses_in_scope:
-            def lic_row(lic):
-                eff, base = self.licence_prices(lic.id)
-                note = ""
-                if lic.price_override:
-                    note = (" <span class='muted'>(negotiated price"
-                            + (f" · {_pct((base - eff) / base)} below list {_usd0(base)}" if base else "")
-                            + ")</span>")
-                elif lic.source_tag == "ListPrice":
-                    note = " <span class='muted'>(list price assumed)</span>"
-                return (f"<tr><td>{E(lic.sku_reference)}{note}</td><td class='num'>{lic.quantity_assigned or 0:,}</td>"
-                        f"<td class='num'>${eff:,.2f}</td><td class='num'>{_usd0(eff * (lic.quantity_assigned or 0))}</td></tr>")
-            parts.append("<h3>Current Licensing</h3><table class='data'><thead><tr>"
-                         "<th>Licence</th><th class='num'>Seats assigned</th><th class='num'>Price / seat / yr</th>"
-                         "<th class='num'>Per year</th></tr></thead><tbody>"
-                         + "".join(lic_row(l) for l in eng.licenses_in_scope) + "</tbody></table>")
-        notes = []
-        term = {"P1Y": "1-year term", "P1M": "monthly term", "P3Y": "3-year term"}
-        st = eng.effective_settings
-        notes.append(f"<b>Plan prices:</b> {E(_segment_label(st['default_segment']))} · "
-                     f"{E(term.get(st['default_term_duration'], st['default_term_duration']))} · "
-                     f"{E(st['default_billing_plan'])} billing; list unless negotiated.")
-        persona_name = {p.id: p.name for p in eng.personas}
-        tlabels = {s["persona_id"]: self._tlabel(s) for s in self.scenarios}
-        # The plans' net and list prices are the interpreter's (what the engine costs).
-        negotiated = [
-            f"{E(persona_name.get(sc.persona_id, 'Persona'))} → {E(tlabels.get(sc.persona_id, sc.target_sku_reference))}: "
-            f"${_f(sc.net_annual):,.2f} per seat per year"
-            + (f" ({_pct(_f(sc.pct_off_list))} below list)" if _f(sc.composed_list_annual) else "")
-            for sc in self.interp.scenarios if sc.price_source == "override"]
-        if negotiated:
-            notes.append("<b>Negotiated plan prices:</b> " + "; ".join(negotiated) + ".")
-        managed = [d for d in self.dispositions if d["is_managed"]]
-        if managed:
-            notes.append("<b>Managed services, software share Microsoft can replace:</b> " + E(", ".join(
-                f"{d['third_party_product_name']} {_pct(d['tooling_pct'])}" for d in managed)) + ".")
-        no_dates = self.no_date_contracts()
-        if no_dates:
-            notes.append("<b>No renewal date, counted from today:</b> " + E(", ".join(no_dates)) + ".")
-        in_scope_pids = {s["persona_id"] for s in self.in_scope}
-        unread: dict[str, list[str]] = {}
-        for g in self.gaps:
-            if g["persona_id"] in in_scope_pids:
-                for u in g.get("unmapped_current_licenses") or []:
-                    unread.setdefault(u["sku_reference"], []).append(g["persona_name"])
-        if unread:
-            notes.append("<b>Contents unconfirmed, cost counted, capabilities not shown:</b> "
-                         + E("; ".join(f"{k} ({', '.join(v)})" for k, v in unread.items())) + ".")
-        out_personas = [s["persona_name"] for s in self.scenarios if not s.get("in_scope")]
-        if out_personas:
-            notes.append("<b>Groups not included in the totals:</b> " + E(", ".join(out_personas)) + ".")
-        out_lic = [f"{l.sku_reference or 'a licence'} ({l.quantity_assigned or l.quantity_purchased or 0})"
-                   for l in eng.current_licenses if l.out_of_scope]
-        out_lic += [t.name for t in eng.third_party_products if t.comparison == "OutOfScope"]
-        if out_lic:
-            notes.append("<b>Not in this review or any figure:</b> " + E("; ".join(out_lic)) + ".")
-        soft = {"ListPrice": "list price assumed", "Estimate": "estimate",
-                "AISuggestedUnconfirmed": "suggested, not yet confirmed"}
-        soft_inputs = ([(p.name, "persona", p.source_tag) for p in eng.personas if p.source_tag in soft]
-                       + [(t.name, "tool", t.source_tag) for t in eng.third_party_products if t.source_tag in soft])
-        if soft_inputs:
-            notes.append("<b>Inputs carried as assumptions:</b> " + E("; ".join(
-                f"{n} ({k}: {soft[t]})" for n, k, t in soft_inputs)) + ".")
-        parts.append("<ul class='notes'>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>")
+        c = self.content["assumptions"]
+        titled = lambda t, note_cls="muted small": (
+            f"<h3>{E(t['title'])}</h3>{_table(t, note_cls=note_cls)}" if t else "")
+        notes = "".join(f"<li><b>{E(n['label'])}</b> {E(n['text'])}</li>" for n in c["notes"])
+        method = "".join(f"<p class='method-item'><b>{E(m['title'])}.</b> {E(m['body'])}</p>" for m in c["method"])
+        return (f"<section class='page'>{self._heading(c)}{titled(c['licences'], 'muted')}"
+                f"<ul class='notes'>{notes}</ul>{titled(c['unused'])}"
+                f"<h2>{E(c['method_title'])}</h2><div class='method'>{method}</div></section>")
 
-        unused = self.h.get("unused_seat_lines") or []
-        if unused:
-            answer = {"NotNeeded": "not needed — counted as over-licensing", "Intended": "kept on purpose — not counted",
-                      None: "not answered — left out"}
-            parts.append("<h3>Unused Licences</h3><table class='data'><thead><tr><th>Licence</th>"
-                         "<th class='num'>Unused seats</th><th class='num'>Per year</th><th>Your answer</th>"
-                         "</tr></thead><tbody>" + "".join(
-                             f"<tr><td>{E(u['sku_reference'] or '—')}</td><td class='num'>{u['unused_seats']:,}</td>"
-                             f"<td class='num'>{_usd0(u['annual_value'])}</td><td>{answer.get(u.get('answer'), '')}</td></tr>"
-                             for u in unused) + "</tbody></table>")
-
-        method = "".join(f"<p class='method-item'><b>{E(m['title'])}.</b> {E(m['body'])}</p>"
-                         for m in help_text.method())
-        return (
-            "<section class='page'><div class='eyebrow'>The Basis</div>"
-            "<h1>Assumptions &amp; Sources</h1>" + "".join(parts)
-            + f"<h2>Methodology</h2><div class='method'>{method}</div></section>"
-        )
-
-    # ---- 8. Next steps and the close ---------------------------------------------
+    # ---- 9. Next steps and the close ---------------------------------------------
     def next_steps(self) -> str:
-        r, eng = self.rollup, self.eng
-        if not self.in_scope:
+        c = self.content["next_steps"]
+        if not c:
             return ""
-        n_retire = len(r.get("fully_eliminated_tools") or [])
-        fund = ("<li><b>Fund.</b> Microsoft co-investment programs may offset transition cost — "
-                "quantified in the follow-on.</li>")
-        if eng.managed_ms_account and _f(r.get("msft_uplift_annual")) > 0:
-            fund = (
-                "<li><b>Fund.</b> As a managed Microsoft account, this move lifts annual Microsoft "
-                f"spend by {_usd0(r['msft_uplift_annual'])}. At Microsoft's usual investment ratios, "
-                f"that uplift may unlock a one-time co-investment (ECIF) of roughly "
-                f"<b>{_usd0(r.get('ecif_funding_low'))}–{_usd0(r.get('ecif_funding_high'))}</b> "
-                f"(≈ 1/{_ratio(eng.effective_settings['ecif_roi_conservative'])}–1/{_ratio(eng.effective_settings['ecif_roi_generous'])} of the "
-                "annual uplift) toward assessment, design, implementation and migration work. "
-                "Indicative only, to be scoped with the Microsoft account team.</li>")
-        steps = (
-            "<li><b>Validate.</b> Confirm licence counts, invoices and end dates for the "
-            f"{(_count(n_retire) + ' ') if n_retire > 1 else ''}{_plural(n_retire, 'tool')} to retire.</li>"
-            "<li><b>Sequence.</b> Retire each tool at its renewal; fill in missing dates.</li>"
-            + fund +
-            "<li><b>Decide.</b> A 30-day validation sprint makes this an invoice-verified business case.</li>")
+        steps = "".join(f"<li>{_runs(s)}</li>" for s in c["steps"])
         closing = (f"<div class='closing'>{self.brand['closing_block']}</div>"
                    if self.brand["closing_block"] else "")
-        return (
-            "<section class='block next'><div class='eyebrow'>Recommended</div>"
-            f"<h1>Next Steps</h1><ol class='steps'>{steps}</ol>"
-            "<p class='note'>Running licence costs only; implementation is scoped separately.</p>"
-            f"{closing}</section>"
-        )
+        return (f"<section class='block next'>{self._heading(c)}<ol class='steps'>{steps}</ol>"
+                f"{_p(c['note'], 'note')}{closing}</section>")
 
     # ---- Running footer (every printed page; the end of the page on screen) -----
     def footer(self, cls: str) -> str:

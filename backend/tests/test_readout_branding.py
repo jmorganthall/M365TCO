@@ -154,6 +154,6 @@ def test_bottom_line_adds_up_to_the_headline_run_rate(client):
     rr = client.post(f"/api/engagements/{eid}/compute").json()["rollup"]["headline"]["run_rate_annual"]
     html = client.get(f"/api/engagements/{eid}/readout.html").text
     waterfall = html.split("<table class='ledger waterfall'>")[1].split("</table>")[0]
-    want = (f"<span class='pos'>−${rr:,.0f}</span>" if rr > 0 else f"<span>+${-rr:,.0f}</span>")
+    want = (f"<span class='pos'>−${rr:,.0f}</span>" if rr > 0 else f"+${-rr:,.0f}")
     assert f"<tr class='total'><td>Each year</td><td class='num'><b>{want}</b></td></tr>" in waterfall
     assert "Unused licences dropped" in waterfall

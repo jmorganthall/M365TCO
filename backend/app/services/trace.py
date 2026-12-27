@@ -101,7 +101,8 @@ def persona_trace(db: Session, engagement_id: str, persona_id: str) -> dict:
         tool_parts = []
         for o in sr.offsets:
             it = i.tool(o.third_party_product_id)
-            row = tools[o.third_party_product_id]
+            # A managed tool's managed part (G14) was entered on the tool itself.
+            row = tools[it.managed_share_of or it.id]
             tool_parts.append({
                 "label": o.third_party_product_name,
                 "value": _f(o.credited_offset_annual),

@@ -172,3 +172,31 @@ def test_a_name_from_the_tool_is_marked_vendor_not_entered(client):
         "<div class='eyebrow'>Outcomes</div>")[1].split("</section>")[0]
     assert ">Duo*<" in page and ">Okta<" in page
     assert "* Tool name: vendor not entered." in page
+
+
+def test_the_screen_and_the_document_say_the_same(client):
+    """GUIDED_PLAN phase 20: every word and figure the Readout screen draws
+    (`views.readout`) is in the document the PDF prints, section by section."""
+    import html as h
+    import re
+
+    eid, office, _, ids = _setup(client)
+    client.patch(f"/api/engagements/{eid}/third-party/{ids['Okta']}", json={"renewal_date": "2027-09-30"})
+    readout = client.get(f"/api/engagements/{eid}/result").json()["views"]["readout"]
+    assert [g["persona_id"] for g in readout["groups"]][0] == office["id"]
+    for key in ("bottom_line", "outcomes", "tools", "today", "groups", "seats", "assumptions", "next_steps"):
+        assert readout[key], key
+    # Not drawn: shapes and styles, hover text, and the label of an empty list.
+    skip = {"d", "kind", "tone", "persona_id", "alt", "description", "gains_label", "gives_up_label"}
+
+    def texts(x, key=""):
+        if isinstance(x, dict):
+            return [t for k, v in x.items() if k not in skip for t in texts(v, k)]
+        if isinstance(x, list):
+            return [t for v in x for t in texts(v, key)]
+        return [x] if isinstance(x, str) and x.strip() else []
+    flat = lambda t: re.sub(r"\s+", "", t)
+    page = flat(h.unescape(re.sub(r"<[^>]+>", "", client.get(f"/api/engagements/{eid}/readout.html").text)))
+    said = texts(readout)
+    assert len(said) > 100
+    assert [t for t in said if flat(t) not in page] == []

@@ -79,3 +79,14 @@ def test_the_trace_lists_the_open_questions_that_touch_the_persona(client):
     k = client.get(f"/api/engagements/{eid}/trace/personas/{kw['id']}").json()
     assert "group_without_plan" not in {q["code"] for q in k["questions"]}
     assert all(q["message"] and q["step"] for q in t["questions"] + k["questions"])
+
+
+def test_a_replaced_managed_part_traces_to_the_tool_it_was_entered_on(client):
+    from test_practice_services import _mdr
+
+    b, s, _ = _mdr(client, "Trace MDR Co")
+    r = client.get(f"{b}/trace/personas/{s['persona_id']}")
+    assert r.status_code == 200
+    retired = next(f for f in r.json()["figures"] if f["key"] == "tools_retired")
+    assert len(retired["parts"]) == 2 and len({p["raw"]["id"] for p in retired["parts"]}) == 1
+    assert abs(sum(p["value"] for p in retired["parts"]) - retired["value"]) <= 0.01

@@ -4,7 +4,7 @@ alone drew a $96,854 cost year longer than a $78,535 saving year."""
 
 import re
 
-from app.services.readout import _Context
+from app.services import readout, readout_content
 
 
 def _bars(html):
@@ -17,9 +17,7 @@ def _ramp(years, run_rate):
          "run_rate_annual": run_rate,
          "run_rate_horizon_amount": run_rate * len(years),
          "years": [{"year": i + 1, "amount": a, "cumulative": c} for i, (a, c) in enumerate(years)]}
-    ctx = object.__new__(_Context)  # only the headline feeds the ramp
-    ctx.h, ctx.months = h, h["horizon_months"]
-    return ctx._ramp()
+    return readout._ramp(readout_content.ramp(h))
 
 
 def test_cost_year_grows_left_of_zero_and_savings_right():
