@@ -14,7 +14,6 @@ from typing import Optional
 
 from .rules import applies_to, covers_tool, headcount_shares
 from .models import (
-    Coverage,
     CoverageScope,
     Disposition,
     Engagement,
@@ -73,22 +72,6 @@ class ScenarioResult:
 
 
 @dataclass
-class PopulationShare:
-    """One persona's share of a product's users and what its plan does with them
-    (Section 6.4a) — the persona-by-persona answer to "where do the residual
-    users come from". Explanatory only: it never feeds the money."""
-
-    persona_id: str
-    persona_name: str
-    headcount: int
-    # "Replaced" — an in-scope plan displaces the tool for these people;
-    # "PlanGap" — an in-scope plan that misses `missing_outcome_ids`;
-    # "OutOfScope" — the persona's plan is set out of scope; "NoPlan" — none yet.
-    status: str
-    missing_outcome_ids: tuple[str, ...] = ()
-
-
-@dataclass
 class ProductDispositionResult:
     third_party_product_id: str
     third_party_product_name: str
@@ -102,22 +85,6 @@ class ProductDispositionResult:
     is_managed: bool
     tooling_pct: Decimal
     renewal_date: Optional[str]
-    # Who the covered population is (Section 6.4a): each persona that holds the
-    # tool, and the people the tool counts beyond them (negative when it counts
-    # fewer). Σ non-Replaced headcount + unassigned_count = covered − displaced.
-    population: list[PopulationShare] = field(default_factory=list)
-    unassigned_count: int = 0
-    # The population, summed (6.4a) — what the keep-or-retire question shows:
-    # people the plans leave uncovered (covered − displaced, ≥ 0) and what they
-    # cost at the per-person rate; people on non-Replaced personas; people on
-    # Replaced personas; the personas' total holding the tool; and whether the
-    # only remainder is seats beyond our headcount (over-licensing).
-    uncovered_count: int = 0
-    uncovered_annual: Decimal = Decimal("0")
-    remaining_persona_count: int = 0
-    replaced_count: int = 0
-    held_count: int = 0
-    over_licensed_only: bool = False
 
 
 @dataclass
@@ -377,47 +344,22 @@ def compute(engagement: Engagement) -> EngineResult:
 
         displaced_users = sum(personas[s.persona_id].headcount for s in displacing)
 
-        # Section 6.4a: the same test, persona by persona, so the residual can be
-        # traced to the personas (and the uncounted people) it comes from.
         displacing_pids = {s.persona_id for s in displacing}
-        population: list[PopulationShare] = []
-        for persona in engagement.personas:
-            if not _product_applies_to_persona(product, persona.id):
-                continue
-            own = [s for s in engagement.scenarios if s.persona_id == persona.id]
-            in_scope = [s for s in own if s.in_scope]
-            missing: tuple[str, ...] = ()
-            if persona.id in displacing_pids:
-                status = "Replaced"
-            elif in_scope:
-                status = "PlanGap"
-                missing = tuple(sorted(
-                    product.delivered_outcome_ids - in_scope[0].target_covered_outcome_ids))
-            elif own:
-                status = "OutOfScope"
-            else:
-                status = "NoPlan"
-            population.append(PopulationShare(
-                persona_id=persona.id, persona_name=persona.name,
-                headcount=persona.headcount, status=status,
-                missing_outcome_ids=missing))
-        people_held = sum(p.headcount for p in population)
-        unassigned_count = product.covered_count - people_held
+        holders = [p for p in engagement.personas
+                   if _product_applies_to_persona(product, p.id)]
+        people_held = sum(p.headcount for p in holders)
         per_unit = product.per_unit_annual_cost
-        remaining_persona_count = sum(p.headcount for p in population if p.status != "Replaced")
-        replaced_count = sum(p.headcount for p in population if p.status == "Replaced")
 
         # Like for like (GUIDED_PLAN G7): no operator decision changes a tool's
         # disposition. What stays is priced per user (D32): the people no move
         # retires it for, plus the extra seats beyond the people holding it —
         # unless the customer said those are just extra and every holder moves off.
         extra_seats = max(product.covered_count - people_held, 0)
-        extra_go = (product.extra_seats_go and extra_seats > 0 and population
-                    and all(p.status == "Replaced" for p in population))
+        extra_go = (product.extra_seats_go and extra_seats > 0 and holders
+                    and all(p.id in displacing_pids for p in holders))
         if extra_go:
             extra_retired[product.id] = extra_seats
         residual_count = (people_held - displaced_users) + (0 if extra_go else extra_seats)
-        uncovered_count = residual_count
 
         if displaced_users == 0:
             # The move doesn't touch this tool — the customer keeps paying it.
@@ -446,19 +388,8 @@ def compute(engagement: Engagement) -> EngineResult:
                 is_managed=product.is_managed,
                 tooling_pct=product.tooling_pct,
                 renewal_date=product.renewal_date,
-                population=population,
-                unassigned_count=unassigned_count,
-                uncovered_count=uncovered_count,
-                uncovered_annual=_money(Decimal(uncovered_count) * per_unit),
-                remaining_persona_count=remaining_persona_count,
-                replaced_count=replaced_count,
-                held_count=product.covered_count - unassigned_count,
-                over_licensed_only=(remaining_persona_count == 0 and unassigned_count > 0
-                                    and uncovered_count > 0),
             )
         )
-
-    products_by_id = {p.id: p for p in engagement.third_party_products}
 
     # ----- Quick wins: duplicates the CURRENT licensing already covers (6.10) -----
     # Scenario-independent: a tool is redundant TODAY only for seats where the

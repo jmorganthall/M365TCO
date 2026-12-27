@@ -375,43 +375,6 @@ else:
     residual_cost = residual_count * per_unit_annual_cost
 ```
 
-### Who the covered population is (6.4a)
-
-Each disposition also reports, persona by persona, where the product's covered
-population sits, so the residual can be traced to the people it comes from. It is
-explanatory only and feeds no money:
-
-```
-for each persona p where applies(product, p):
-    status(p) = Replaced    if p has a scenario in `displacing`
-              = PlanGap     elif p has an in-scope scenario s
-                            (missing_outcome_ids = product.delivered_outcome_ids
-                                                   − s.target_covered_outcome_ids)
-              = OutOfScope  elif p has a scenario (none in scope)
-              = NoPlan      otherwise
-    population += (p, headcount(p), status(p))
-
-unassigned_count = covered_count − Σ headcount over population   # may be negative
-
-# The same, summed, for the keep-or-retire question (shown, never re-derived):
-uncovered_count         = max(covered_count − displaced_users, 0)
-uncovered_annual        = money(uncovered_count × per_unit_annual_cost)
-remaining_persona_count = Σ headcount over non-Replaced population
-replaced_count          = Σ headcount over Replaced population
-held_count              = covered_count − unassigned_count
-over_licensed_only      = remaining_persona_count = 0 and unassigned_count > 0
-                          and uncovered_count > 0
-```
-
-Because carve-outs take their seats out of the parent, persona headcounts are
-disjoint, so `Σ headcount over non-Replaced population + unassigned_count =
-covered_count − displaced_users`. When the product has at least as many seats as its
-people and its extra seats stay, that is exactly `residual_count`; with fewer seats
-(negative `unassigned_count`) the residual is the non-Replaced headcount, each
-priced per user (D32), and `uncovered_count` equals `residual_count`. A negative
-`unassigned_count` means the product counts fewer users than the personas holding
-it.
-
 ## Per-persona scenario math (6.2 / 6.3)
 
 ```

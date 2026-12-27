@@ -1461,7 +1461,7 @@ def test_savings_shares_are_of_the_savings_never_the_net():
                            "overlicensing": D("0")}) == {}
 
 
-# ----- Who the covered population is (Section 6.4a) -----
+# ----- What stays on a tool, and for whom (Section 6.4) -----
 
 def _population_case(covered_count):
     """Three personas hold an EDR tool: one moves to a plan that covers it, one to
@@ -1490,39 +1490,29 @@ def _population_case(covered_count):
     return compute(_engagement(personas, [edr], scenarios)).dispositions[0]
 
 
-def test_population_traces_the_residual_to_personas_and_uncounted_people():
+def test_residual_is_the_people_no_move_retires_plus_the_extra_seats():
     d = _population_case(390)
-    by = {p.persona_id: p for p in d.population}
-    assert by["office"].status == "Replaced"
-    assert by["plant"].status == "PlanGap"
-    assert by["plant"].missing_outcome_ids == (ENDPOINT,)
-    assert by["lab"].status == "OutOfScope"
-    assert by["new"].status == "NoPlan"
-    # 390 users, 340 in the personas holding it → 50 the personas don't account for.
-    assert d.unassigned_count == 50
-    # Reconciles exactly with the residual: 26 + 10 + 4 + 50 = 90 = 390 − 300.
-    left = sum(p.headcount for p in d.population if p.status != "Replaced")
-    assert left + d.unassigned_count == d.covered_count - d.displaced_users == d.residual_count == 90
+    # Office moves off it (300). Plant's plan doesn't cover it, Lab's is out of
+    # scope and New hires have none (26 + 10 + 4), and 50 seats are in no persona.
+    assert d.displaced_users == 300
+    assert d.residual_count == 26 + 10 + 4 + 50 == 90
 
 
-def test_population_unassigned_goes_negative_when_tool_counts_fewer_users():
+def test_residual_is_priced_per_user_when_a_tool_has_fewer_seats_than_people():
     d = _population_case(320)
-    assert d.unassigned_count == -20
     # Fewer seats than people is priced per user (D32): what stays is the 40
     # people no move retires it for, each at the price per user.
-    left = sum(p.headcount for p in d.population if p.status != "Replaced")
-    assert d.residual_count == left == 40
+    assert d.residual_count == 40
     assert d.residual_annual_cost == 40 * d.per_unit_annual_cost
 
 
-def test_population_lists_only_the_personas_a_tagged_tool_applies_to():
+def test_residual_counts_only_the_personas_a_tagged_tool_applies_to():
     personas = [Persona(id="a", name="A", headcount=10), Persona(id="b", name="B", headcount=5)]
     tool = ThirdPartyProduct(id="t", name="T", annual_cost=D("1000"), covered_count=10,
                              delivered_outcome_ids=frozenset({ENDPOINT}),
                              persona_ids=frozenset({"a"}))
     d = compute(_engagement(personas, [tool], [])).dispositions[0]
-    assert [(p.persona_id, p.status) for p in d.population] == [("a", "NoPlan")]
-    assert d.unassigned_count == 0
+    assert d.residual_count == 10
 
 
 # ----- Quick wins: who already has it, through what (Section 6.10 covered_by) -----
@@ -1555,9 +1545,9 @@ def test_quick_win_reports_which_licence_covers_which_persona():
     assert sum(c.seats for c in q.covered_by) == q.displaced_today == 326
 
 
-def test_population_summary_for_the_keep_or_retire_question():
-    """6.4a summed: a 500-seat tool held by one 450-person persona that moves. The
-    50 left are seats beyond our headcount, so the question is over-licensing."""
+def test_extra_seats_stay_when_every_holder_moves_and_nobody_answered():
+    """A 500-seat tool held by one 450-person persona that moves: the 50 seats
+    beyond the people stay until the customer says they are just extra."""
     kw = Persona(id="kw", name="KW", headcount=450)
     okta = ThirdPartyProduct(id="okta", name="Okta", annual_cost=D("50000"), covered_count=500,
                              delivered_outcome_ids=frozenset({IDENTITY}), persona_ids=frozenset({"kw"}))
@@ -1565,9 +1555,7 @@ def test_population_summary_for_the_keep_or_retire_question():
                          target_unit_price_annual=D("0"), target_covered_outcome_ids=frozenset({IDENTITY}))
     [d] = compute(Engagement(id="e", personas=[kw], third_party_products=[okta],
                              scenarios=[sc])).dispositions
-    assert d.uncovered_count == 50 and d.uncovered_annual == D("5000.00")   # 50 × $100
-    assert d.replaced_count == 450 and d.remaining_persona_count == 0
-    assert d.held_count == 450 and d.over_licensed_only
+    assert d.residual_count == 50 and d.residual_annual_cost == D("5000.00")   # 50 × $100
 
 
 def test_practice_services_are_target_cost_but_never_microsoft():

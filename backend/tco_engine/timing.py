@@ -181,7 +181,6 @@ def timed_headline(engagement: Engagement, scenario_results, quick_wins,
     workshop = engagement.workshop_date
     horizon_months = max(int(engagement.horizon_years or 0), 0) * 12
     products = {p.id: p for p in engagement.third_party_products}
-    personas = {p.id: p for p in engagement.personas}
     items: list[TimingItem] = []
 
     def add(key, sub_line, kind, label, annual, when, *, persona_id=None,

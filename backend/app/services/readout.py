@@ -103,14 +103,6 @@ def _chg(v, places: int = 2) -> str:
     return f"<span{cls}>{sign}${abs(v):,.{places}f}</span>"
 
 
-def _yr(v) -> str:
-    """A savings-positive yearly amount in words: saves $X / costs $X more."""
-    v = _f(v)
-    if round(v) == 0:
-        return "$0"
-    return f"<span class='pos'>saves {_usd0(v)}</span>" if v > 0 else f"costs {_usd0(-v)} more"
-
-
 def _pct(v) -> str:
     return f"{_f(v) * 100:.0f}%"
 
@@ -137,19 +129,6 @@ def _ratio(v) -> str:
     d = Decimal(str(v or 0))
     d = d.to_integral_value() if d == d.to_integral_value() else d.normalize()
     return format(d, "f")
-
-
-_SMALL = {"a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the",
-          "to", "vs", "with"}
-
-
-def _title(text: str) -> str:
-    """Title Case for a heading taken from content (help text): capitalise each
-    word except short joining words, keeping words already capitalised."""
-    words = (text or "").split(" ")
-    return " ".join(
-        w if (w[:1].isupper() or (i and w.lower() in _SMALL)) else w[:1].upper() + w[1:]
-        for i, w in enumerate(words))
 
 
 def _chip(o: dict, cls: str) -> str:
@@ -245,7 +224,6 @@ class _Context:
         self.scenarios = result.get("scenarios") or []
         self.in_scope = [s for s in self.scenarios if s.get("in_scope")]
         self.gaps = gaps
-        self.gaps_by_pid = {g["persona_id"]: g for g in gaps}
         self.new_by_pid = {n["persona_id"]: n for n in result.get("new_outcomes") or []}
         self.dropped_by_pid = {d["persona_id"]: d for d in result.get("dropped_capability") or []}
         # Narratives by persona id; a narrative whose persona is gone matches no scenario.
@@ -255,11 +233,6 @@ class _Context:
         self.outcome_name = {o.id: o.name for o in eng.outcomes}
         self.dispositions = [d for d in result.get("dispositions") or []
                              if _f(d.get("effective_annual_cost")) or _f(d.get("residual_annual_cost"))]
-        # Each tool's ratified uses, for "Used for" — as the interpreter reads them.
-        self.tool_uses: dict[str, list[str]] = {
-            t.id: names for t in self.interp.tools
-            if (names := sorted(self.outcome_name[o] for o in t.delivered_outcome_ids
-                                if o in self.outcome_name))}
         # A tool missing its cost, users or uses is left out of the document (§5) —
         # the interpreter's `tool_incomplete` finding, the same one Review shows.
         self.left_out_tools = {f.tool_id for f in self.interp.findings if f.code == "tool_incomplete"}
@@ -662,7 +635,6 @@ class _Context:
         if not tools:
             return ""
         names = {p.id: p.name for p in self.eng.personas}
-        everyone = set(names)
 
         def row(t):
             share = by_id.get(MANAGED_PREFIX + t.id)
@@ -1080,8 +1052,7 @@ class _Context:
 def _css(b: dict) -> str:
     return """
 :root{--primary:%(primary)s;--accent:%(accent)s;--hl:%(hl)s;--ink:#1b2433;--muted:#5d6778;
-  --line:#e2e7ef;--soft:#f3f6fb;--pos:#127436;--warn:#9a6700;--now:#127436;--move:%(accent)s;
-  --reduced:#C98500;--kept:#9aa3b2;--cost:#a34f97}
+  --line:#e2e7ef;--soft:#f3f6fb;--pos:#127436;--warn:#9a6700;--now:#127436;--cost:#a34f97}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html{font-size:10pt}
 body{margin:0;background:#fff;color:var(--ink);
@@ -1094,7 +1065,6 @@ h4{font-size:9.5pt;margin:.6rem 0 .1rem}
 p{margin:.3rem 0}
 .eyebrow{font-size:7.5pt;font-weight:700;letter-spacing:.22em;text-transform:uppercase;
   color:var(--accent);margin-bottom:.2rem}
-.eyebrow.on-dark{color:var(--hl)}
 .muted{color:var(--muted)} .small{font-size:8pt} .pos{color:var(--pos)}
 .lede{color:var(--muted);font-size:10pt;max-width:6.6in}
 .note{color:var(--muted);font-size:8.5pt}
@@ -1102,8 +1072,6 @@ section{padding:0 .1in}
 section.page{break-before:page;padding-top:.05in}
 section.block{margin-top:1.6rem}
 section.block.keep{break-inside:avoid}
-section.block.flow{margin-top:.45in}
-.stack-block{break-inside:avoid}
 h1,h2,h3,.eyebrow,.label{break-after:avoid}
 
 /* Cover */
@@ -1141,18 +1109,6 @@ section.cover{padding:0;break-after:page;page:cover;position:relative;height:11i
 .hero-figure.saved{color:var(--hl)} .hero-figure.added{color:#fff}
 .hero-word{font-size:13pt;font-weight:700}
 .hero-sub{margin-top:.1in;font-size:10pt;opacity:.85}
-.sources{margin:.1in 0}
-.source{display:table;width:100%%;border:1px solid var(--line);border-left:3px solid var(--accent);
-  border-radius:5px;padding:.11in .16in;margin:.08in 0;break-inside:avoid;background:#fff}
-.source.cost{border-left-color:var(--kept)}
-.source-main{display:table-cell;vertical-align:top}
-.source-label{font-size:9.5pt;font-weight:700}
-.source-note{font-size:8pt;color:var(--muted);margin-top:.01in}
-.source-value{font-size:15pt;font-weight:700;margin-top:.03in}
-.source-value .per{font-size:9pt;font-weight:400;color:var(--muted)}
-.share{display:table-cell;width:1.1in;text-align:right;vertical-align:middle;font-size:22pt;
-  font-weight:700;color:var(--primary)}
-.share span{display:block;font-size:7.5pt;font-weight:400;color:var(--muted);letter-spacing:.04em}
 table.moves{border-collapse:collapse;margin-top:.05in;font-size:9pt}
 table.moves td{padding:.02in .12in .02in 0}
 table.moves td.num{width:1.05in;font-weight:700}
@@ -1178,17 +1134,11 @@ table.data td{padding:.06in .07in;border-bottom:1px solid var(--line);vertical-a
 table.data.compact td{padding:.04in .05in}
 table.data tr{break-inside:avoid}
 table.data tr.total td{border-top:1.5px solid var(--ink);font-weight:700}
-table.data tr.qw-main td{border-bottom:none;padding-bottom:.02in}
-table.data tr.qw-who td{padding-top:0;font-size:8pt}
-table.data tr.qw-who .who-label{font-size:6.5pt;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
-  margin-bottom:.02in}
-table.data tr.qw-who .who{margin:.01in 0}
 .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th.num{text-align:right}
 .chips{margin:.03in 0 .08in}
 .chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:.02in .09in;
   margin:0 .04in .04in 0;font-size:8pt;font-weight:700;color:var(--ink);background:#fff}
-.chip.plain{background:var(--soft)}
 .chip.new{border-color:var(--pos);color:var(--pos)}
 .chip.drop{border-color:var(--warn);color:var(--warn)}
 .label{font-size:7pt;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
@@ -1203,10 +1153,6 @@ th.num{text-align:right}
 .persona .chip{font-size:7.5pt;padding:.015in .08in}
 .persona-head h1{margin-bottom:.04in}
 .persona-meta{color:var(--muted)}
-.cols{display:table;width:100%%;table-layout:fixed}
-.col{display:table-cell;vertical-align:top;padding-right:.25in}
-.col:last-child{padding-right:0;padding-left:.1in}
-.plan{font-size:15pt;font-weight:700;color:var(--primary);margin:.02in 0}
 .impact{background:var(--soft);border-radius:6px;padding:.08in .18in .1in;margin:.12in 0;break-inside:avoid}
 .impact h3{margin-top:.04in}
 .persona table.data.compact th.num,.persona table.data.compact td.num{width:1.3in}
@@ -1215,8 +1161,6 @@ th.num{text-align:right}
 .flow-heads.three span:nth-child(2){margin-right:auto;padding-left:31%%}
 .flow-heads{display:flex;justify-content:space-between;font-size:8pt;font-weight:700;letter-spacing:.08em;
   text-transform:uppercase;color:var(--muted);margin-top:.1in}
-.outcome-table tr.area td{font-weight:700;padding-top:.08in;border-bottom:1px solid var(--line)}
-.chip.ms{background:var(--primary);color:#fff;border-color:var(--primary)}
 .change-figure{font-size:18pt;font-weight:700;margin:.02in 0 .04in}
 .ledger.waterfall{width:60%%;margin:.12in 0 .04in}
 .ledger tr.subtotal td{font-weight:600}
@@ -1224,7 +1168,6 @@ th.num{text-align:right}
 .ledger tr.total td{font-weight:700;border-top:2px solid var(--line);border-bottom:none}
 table.ledger{width:100%%;border-collapse:collapse;font-size:9.5pt}
 table.ledger td{padding:.035in 0;border-bottom:1px solid var(--line)}
-table.ledger tr.sub td{color:var(--muted);font-size:8.5pt;padding-left:.18in}
 table.ledger tr.subtotal td{border-bottom:2px solid var(--line)}
 table.ledger tr.total td{border-top:1.5px solid var(--primary);border-bottom:none;font-weight:700;
   font-size:11pt;padding-top:.06in}
@@ -1232,33 +1175,7 @@ table.ledger tr.total td{border-top:1.5px solid var(--primary);border-bottom:non
 .narrative{border-left:3px solid var(--hl);padding:.02in .16in;margin:.02in 0 .1in;break-inside:avoid;font-size:9pt}
 .narrative p{margin:.035in 0}
 
-/* Bridge */
-table.bridge{width:100%%;border-collapse:collapse;font-size:9pt;margin-top:.1in}
-table.bridge th{font-size:8.5pt;text-align:right;padding:.05in .07in;border-bottom:1.5px solid var(--primary);
-  vertical-align:bottom}
-table.bridge td{padding:.05in .07in;border-bottom:1px solid var(--line)}
-table.bridge tr.sub td{color:var(--muted);font-size:8.5pt}
-table.bridge tr.sub td:first-child{padding-left:.25in}
-table.bridge tr.group td{font-weight:700}
-table.bridge tr.subtotal td{border-top:1.5px solid var(--primary);font-weight:700}
-table.bridge tr.total td{border-top:2px solid var(--ink);border-bottom:none;font-weight:700;font-size:11pt;
-  background:var(--soft)}
-table.bridge tr{break-inside:avoid}
 
-/* Third-party */
-table.stack{width:100%%;border-collapse:separate;border-spacing:2px 0;margin:.16in 0 .08in;height:.32in}
-table.stack td{height:.32in;padding:0}
-td.seg.now,.swatch.now{background:var(--now)} td.seg.move,.swatch.move{background:var(--move)}
-td.seg.reduced,.swatch.reduced{background:var(--reduced)} td.seg.kept,.swatch.kept{background:var(--kept)}
-td.seg:first-child{border-radius:3px 0 0 3px} td.seg:last-child{border-radius:0 3px 3px 0}
-.legend{display:table;width:100%%;margin-bottom:.12in}
-.legend-item{display:table-cell;font-size:9pt;padding-right:.1in;vertical-align:top}
-.legend-item .swatch{display:inline-block;width:.12in;height:.12in;border-radius:2px;margin-right:.05in;
-  vertical-align:top;margin-top:.02in;float:left}
-.tag{display:inline-block;border-radius:3px;padding:.015in .07in;font-size:7.5pt;font-weight:700;
-  letter-spacing:.04em;color:#fff}
-.tag.retire{background:var(--now)} .tag.reduce{background:var(--reduced)} .tag.keep{background:var(--kept)}
-ul.retired{margin:.04in 0;padding-left:.2in}
 
 /* Assumptions */
 ul.notes{padding-left:.18in;margin:.1in 0}
@@ -1313,8 +1230,6 @@ footer.doc-footer{display:table;width:100%%;margin-top:.4in;border-top:1px solid
   .cover-logo{max-width:40vw}
   .cover-art{opacity:.5}
   .cover-title{font-size:30pt} .hero-figure{font-size:28pt}
-  .cols,.col{display:block;padding:0}
-  table.data,table.bridge{display:block;overflow-x:auto}
-  .legend,.legend-item{display:block}
+  table.data{display:block;overflow-x:auto}
 }
 """ % {"primary": b["primary_color"], "accent": b["accent_color"], "hl": b["highlight_color"]}

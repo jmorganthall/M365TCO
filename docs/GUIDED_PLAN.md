@@ -92,7 +92,7 @@ mismatches, managed security, calling, summary and PDF) are on the detail view.
   for a new one. A new tool starts on **all groups**; who has it is set on the
   pricing screen. The per-group follow-up is the group-by-group review.
 - Every number shown comes from the backend: the interpreter's `baselines` and
-  `summary` (count-down, totals, standing seats) and the result's
+  `summary` (totals, standing seats) and the result's
   `views.personas` (today, after and change per user per month).
 - Each capability in the outcome walk is two columns (one on narrow screens):
   "Microsoft licensing" lists the groups whose licences include it and those they
@@ -163,8 +163,7 @@ each tool, per user per month), *our recommendation* (the plan and the tools it
 replaces), *future spend* (the plan, any practice service, and the tools that stay,
 per user per month), and *the change*, with any new capabilities
 (`views.persona_ledgers`; a managed tool is one row, unless only its managed part
-stays). Seats outside the groups follow as their own short section, stating each
-answer (`views.seats_outside`, replaced in phase 16).
+stays).
 
 **Phase 16, the PDF as a pyramid.** Fewest words that still let a reader follow
 the numbers. Page 2 states the answer in one sentence ("Retire $X of tools for $Y

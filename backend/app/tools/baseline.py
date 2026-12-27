@@ -76,9 +76,7 @@ NOTES = [
     "line was hydrated from); the engine's own licence line carries no id.",
     "headline.readout_gui_html is the Readout tab / HTML readout figure (positive = saving); "
     "headline.readout_xlsx is the spreadsheet's N-month net TCO delta (negative = saving).",
-    "outputs are the pure engine result. Opening a readout in the app can additionally "
-    "clear a stale forced-elimination override on a tool the move fully displaces anyway; "
-    "that clean-up never changes a number, and this read-only export does not perform it.",
+    "outputs are the pure engine result.",
 ]
 
 

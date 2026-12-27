@@ -88,7 +88,6 @@ and the ORM price properties are now deleted.
   - the tool "left out" badge, unread licences and personas without a plan are
     findings;
   - carved-out seats come from the interpreter;
-  - Partly replaced uses the engine's population summary (6.4a);
   - the Summary's sums come from `services/results.views`, which the HTML
     readout shares.
 

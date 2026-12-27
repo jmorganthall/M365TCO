@@ -128,8 +128,6 @@ def test_outcome_vendors_show_who_delivers_each_outcome_before_and_after(client)
     flows = {(f["from"], f["to"]): f["outcomes"] for f in v["flows"]}
     assert flows[("Okta", "Microsoft")] == 1 and flows[("Duo", "Microsoft")] == 1
     assert "Okta" not in v["vendors_after"] and v["vendors_after"][0] == "Microsoft"
-    # Each vendor's number is the outcomes it delivers on that side.
-    assert v["outcomes_after"]["Microsoft"] == sum(1 for r in v["rows"] if "Microsoft" in r["after"])
 
     html = client.get(f"/api/engagements/{eid}/readout.html").text
     page = html.split("<div class='eyebrow'>Outcomes</div>")[1].split("</section>")[0]

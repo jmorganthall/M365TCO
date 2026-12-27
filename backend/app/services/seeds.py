@@ -59,10 +59,6 @@ def seed_default_outcomes(db: Session) -> None:
     db.commit()
 
 
-def coverage_library_version() -> str:
-    return load_coverage().get("version", "unknown")
-
-
 def seed_default_coverage(db: Session) -> None:
     """Populate the DefaultBundleCoverage table from the seed file if it is empty.
     The template for Microsoft bundle coverage new engagements inherit."""

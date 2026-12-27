@@ -21,9 +21,5 @@ def load() -> dict:
     return data
 
 
-def field(key: str) -> dict:
-    return load()["fields"].get(key, {})
-
-
 def method() -> list[dict]:
     return load()["method"]

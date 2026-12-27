@@ -81,23 +81,6 @@ def list_skus(
     ]
 
 
-@router.get("/segments")
-def list_segments(db: Session = Depends(get_db)):
-    """Distinct customer segments present in the catalog, for the data-driven
-    segment pickers (global default, engagement default, per-line override). We
-    never hard-code the list — it reflects what the loaded price sheet contains,
-    with the known defaults unioned in so the pickers work before any import."""
-    present = db.execute(
-        select(models.MicrosoftSku.segment).distinct()
-    ).scalars().all()
-    values = {s for s in present if s}
-    values.update(models.SEGMENTS)
-    # Known defaults first (in declared order), then any extras the sheet added.
-    ordered = [s for s in models.SEGMENTS if s in values]
-    ordered += sorted(v for v in values if v not in models.SEGMENTS)
-    return {"segments": ordered}
-
-
 @router.get("/basis-options")
 def list_basis_options(db: Session = Depends(get_db)):
     """The value lists for every pricing-basis picker (segment × term × billing
