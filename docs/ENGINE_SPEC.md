@@ -643,23 +643,25 @@ both USES the tool and already HOLDS a current license covering all its outcomes
 covering licensing would assert savings the customer can't realize — retiring it
 would strand the personas who actually use it.
 
-**Seats are finite.** A covering line credits only the seats it actually
-entitles, per its `coverage_scope`:
+**A line covers people the way it is priced (D32).** Who a covering line covers
+depends on whether anyone said who holds it, not on its seat count:
 
-- `PerUser` (the default) — a per-seat purchase entitling exactly
-  `quantity_assigned` seats. Leaving such a line **untagged** means the operator
-  did not attribute those seats to a persona; it does **not** mean every user
-  holds one. Its seats are one finite pool the tool's personas draw from, never
-  replicated to each. (46 untagged Microsoft 365 E3 seats cannot make 3,150
-  people redundant for a third-party MFA tool.)
-- `TenantWide` — a tenant-level entitlement covering the whole population it
+- **Tagged to personas** (`PerUser`) — the personas hold it, so it covers everyone in
+  them, exactly as their cost is price per user × headcount (6.0a, GUIDED_PLAN G20).
+  Seats above or below the headcount never move the number; Review names the
+  mismatch (`seats_vs_headcount`), and a persona only part of which holds the licence
+  is split. A tagged line with no seats at all covers nobody.
+- **Untagged** (`PerUser`) — nobody said who holds the seats, so they are **finite**:
+  one pool of exactly `quantity_assigned`, which the tool's personas draw from once.
+  (46 untagged Microsoft 365 E3 seats cannot make 3,150 people redundant for a
+  third-party MFA tool.) Its cost is still priced for every persona (D32); its
+  coverage is not assumed, because that would assert a saving nobody confirmed.
+- **`TenantWide`** — a tenant-level entitlement covering the whole population it
   applies to (its tagged personas, or everyone when untagged), whatever the seat
-  count on the line. Only a tenant-wide line can make a whole persona redundant.
+  count on the line.
 
-Seats are therefore **allocated**, not summed. Entitled seats are matched
-against the headcount of the personas that actually use the tool, and each seat
-is spent once — a line shared by several personas is one pool, not a full
-allowance for each.
+Nobody is counted twice: each person is covered once, by the first line that
+reaches them.
 
 ```
 covering_lines(product) = current lines L whose covered_outcome_ids ⊇ product.delivered_outcome_ids
@@ -669,15 +671,15 @@ applies(L, product)     = L.persona_ids ∩ population, or population when L is 
 for product with delivered_outcome_ids ≠ ∅ and covering_lines non-empty:
     unmet(P) = P.headcount for each P in population(product)
 
-    # 1. Tenant-wide entitlements cover their whole population outright.
-    for L in covering_lines where L.coverage_scope = TenantWide:
+    # 1. Lines that cover whole personas: tenant-wide first, then tagged per-user
+    #    lines with quantity_assigned > 0, fewest personas first.
+    for L in those covering_lines:
         unmet(P) = 0 for each P in applies(L, product)
 
-    # 2. Per-user seats are finite pools, MOST SPECIFIC FIRST: order by
-    #    (|L.persona_ids|, sorted L.persona_ids), untagged lines last.
-    for L in covering_lines where L.coverage_scope = PerUser, in that order:
+    # 2. Untagged per-user lines: finite pools, for the people nothing else covers.
+    for L in covering_lines where L is PerUser and untagged:
         seats = max(L.quantity_assigned, 0)
-        for P in sorted(applies(L, product)):
+        for P in sorted(population(product)):
             take   = min(seats, unmet(P));  unmet(P) −= take;  seats −= take
 
     displaced_today = Σ (P.headcount − unmet(P)) over P in population(product)
@@ -689,24 +691,32 @@ quick_win_savings_annual = Σ credited_annual over quick-win products (credited 
 
 Each quick win also reports the allocation behind `displaced_today` as
 `covered_by`: one `(persona, licence sku_reference, seats)` entry per seat grant
-above — a tenant-wide line granting a persona's remaining unmet headcount, a
-per-user pool granting its `take`. It is explanatory only (it feeds no money) and
+above — a tenant-wide or tagged line granting a persona's remaining unmet headcount,
+an untagged pool granting its `take`. It is explanatory only (it feeds no money) and
 answers "which personas already have this, through which licence". Its seats sum
 to `Σ (P.headcount − unmet(P))`, i.e. to `displaced_today`.
 
-Ordering the pools most-specific-first means a persona's own dedicated line
-fills it before an org-wide pool is drawn on, leaving the pool for personas that
-have nothing of their own; sorting by persona id makes the result independent of
-input order. Where tag sets overlap without nesting, this greedy pass can leave
-a seat unplaced that a perfect matching would use — it never places a seat that
-does not exist, so the error is always toward **under**-crediting.
+Whole-persona lines go first, so the untagged pools are left for personas that have
+nothing of their own; sorting makes the result independent of input order.
+
+Worked example: a $60-per-user tool that everyone uses, and a licence that covers it.
+
+| Licence line | Seats | People | Covered today | Saved today |
+| --- | ---: | ---: | ---: | ---: |
+| tagged to one persona | 800 | 1,000 | 1,000 | $60,000 |
+| tagged to one persona | 1,000 or 1,200 | 1,000 | 1,000 | $60,000 |
+| tagged to two personas | 1,200 | 1,500 | 1,500 | $90,000 |
+| untagged | 800 | 1,000 | 800 | $48,000 |
+| untagged | 1,000 or 1,200 | 1,000 | 1,000 | $60,000 |
+| tenant-wide | any | 1,000 | 1,000 | $60,000 |
+| untagged | 46 | 3,150 | 46 | $2,760 |
 
 > There is one path for tagged and untagged tools alike. An untagged (org-wide)
 > tool is scored against every persona, exactly as if tagged to all of them —
 > never against the raw seat count of covering lines, which would credit a
 > persona that holds nothing because a different line has spare seats.
 
-> `coverage_scope` governs **seat counts**, not which personas can see a
+> The finite pool governs **seat counts**, not which personas can see a
 > capability. The capability views (persona coverage gaps) and
 > §6.2's org-wide cost pool still treat an untagged
 > line as org-wide — those guards are deliberately conservative: over-counting
@@ -896,7 +906,7 @@ properties below on every result. ~1.27M engagements:
 | `quick-win-total` | the credited quick wins sum to the headline |
 | `qw-seat-bounds` / `qw-residual` | `0 ≤ displaced ≤` the people who use the tool; residual is `max(covered − displaced, 0)` |
 | `qw-population` | never more redundant seats than people who use the tool |
-| `qw-entitlement` | never more redundant seats than the covering licences entitle |
+| `qw-entitlement` | covered people are exactly those in personas a tagged or tenant-wide covering line reaches, plus at most the untagged seats (6.10) |
 | `qw-credit-cap` / `freed-cap` | credit never exceeds the price per user × the people who hold the tool (D32: it exceeds the tool's cost only by the seats Review names as short) |
 | `freed-split` | free-today + move-unlocked = credited, both ≥ 0 |
 | `freed-free-today` | the "free today" portion never exceeds the quick win |

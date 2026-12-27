@@ -348,8 +348,8 @@ class CurrentLicenseIn(BaseModel):
     segment: Optional[str] = None
     term_duration: Optional[str] = None
     billing_plan: Optional[str] = None
-    # How many seats the line entitles: "PerUser" (quantity_assigned seats) or
-    # "TenantWide" (the whole population it applies to).
+    # Who the line covers (ENGINE_SPEC 6.10): "PerUser" (everyone in its personas;
+    # untagged, only quantity_assigned seats) or "TenantWide" (everyone it applies to).
     coverage_scope: str = "PerUser"
     # This line's own Microsoft renewal (None = the agreement's date).
     renewal_date: Optional[date] = None

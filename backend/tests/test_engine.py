@@ -906,7 +906,7 @@ def test_quick_win_requires_same_persona_holds_covering_license():
 def test_untagged_per_user_line_credits_only_its_assigned_seats():
     """An UNTAGGED per-user line is unattributed, not universal: 46 org-wide E3
     seats cannot make 3,150 tool users redundant today. The credit is capped at
-    the seats the line actually entitles (ENGINE_SPEC 6.10)."""
+    the seats on the line (ENGINE_SPEC 6.10)."""
     ops = Persona(id="ops", name="Operations", headcount=2518)
     cor = Persona(id="cor", name="Corporate", headcount=632)
     # Office 365 E3 covers SSO but NOT MFA/Conditional Access -> not a covering line.
@@ -937,8 +937,7 @@ def test_untagged_per_user_line_credits_only_its_assigned_seats():
 
 def test_tenant_wide_line_covers_every_user_it_applies_to():
     """A TenantWide line is a tenant-level entitlement: it covers the whole
-    population it applies to, whatever seat count the line carries. That is the
-    only kind of untagged line that can make a whole persona redundant."""
+    population it applies to, whatever seat count the line carries."""
     ops = Persona(id="ops", name="Operations", headcount=2518)
     cor = Persona(id="cor", name="Corporate", headcount=632)
     entra = CurrentLicenseLine(
@@ -961,9 +960,9 @@ def test_tenant_wide_line_covers_every_user_it_applies_to():
 
 
 def test_untagged_per_user_pool_fills_unmet_need_once():
-    """The unattributed seats are ONE pool, not a per-persona allowance: 100
-    untagged seats across two 500-strong personas credit 100 seats in total, and
-    only where the personas' own tagged coverage falls short."""
+    """The unattributed seats are ONE pool, not a per-persona allowance: A's own
+    line covers all 500 of A (its 400 seats never move the number), and 100
+    untagged seats cover 100 of B."""
     a = Persona(id="a", name="A", headcount=500)
     b = Persona(id="b", name="B", headcount=500)
     tagged_a = CurrentLicenseLine(
@@ -984,8 +983,8 @@ def test_untagged_per_user_pool_fills_unmet_need_once():
         scenarios=[], current_licenses=[tagged_a, pool],
     ))
     q = res.rollup.quick_wins[0]
-    assert q.displaced_today == 500           # 400 tagged + 100 from the shared pool
-    assert q.residual_today == 500
+    assert q.displaced_today == 600           # all of A + 100 from the untagged pool
+    assert q.residual_today == 400
 
 
 def test_tenant_wide_untagged_tool_uses_the_population_not_the_seat_count():
@@ -1016,10 +1015,9 @@ def test_tenant_wide_untagged_tool_uses_the_population_not_the_seat_count():
     assert res2.rollup.quick_wins[0].displaced_today == 10
 
 
-def test_shared_line_seats_are_one_pool_not_an_allowance_per_persona():
-    """A per-user line tagged to SEVERAL personas is 25 seats shared between
-    them, not 25 seats each. Crediting both personas in full would retire 50
-    seats of a duplicate tool the customer never covered."""
+def test_a_line_tagged_to_several_personas_covers_each_in_full():
+    """A tagged line covers the personas it is given to, as their cost does (D32):
+    everyone in both, once each. Its 25 seats don't cap it; Review flags them."""
     p1 = Persona(id="p1", name="P1", headcount=100)
     p2 = Persona(id="p2", name="P2", headcount=50)
     shared = CurrentLicenseLine(
@@ -1036,15 +1034,14 @@ def test_shared_line_seats_are_one_pool_not_an_allowance_per_persona():
         scenarios=[], current_licenses=[shared],
     ))
     q = res.rollup.quick_wins[0]
-    assert q.displaced_today == 25            # the seats that exist, not 2 x 25
-    assert q.credited_annual == D("2500.00")  # 25 x (15000 / 150)
+    assert q.displaced_today == 150           # 100 + 50, not the 25 seats
+    assert q.credited_annual == D("15000.00")  # 150 x (15000 / 150)
 
 
 def test_dedicated_seats_are_allocated_before_an_org_wide_pool():
-    """Allocation is most-specific-first: a persona's own tagged line fills it
-    before the unattributed org-wide pool is drawn on, so the pool is left for
-    the personas that have nothing of their own. 400 tagged + 100 org-wide
-    covers 500 of the 1,000 seats — never 600."""
+    """A persona's own tagged line covers it before the unattributed org-wide pool
+    is drawn on, so the pool is left for the personas that have nothing of their
+    own: all 500 of A, then 100 of B, whatever the input order."""
     a = Persona(id="a", name="A", headcount=500)
     b = Persona(id="b", name="B", headcount=500)
     dedicated = CurrentLicenseLine(
@@ -1065,7 +1062,9 @@ def test_dedicated_seats_are_allocated_before_an_org_wide_pool():
             id="e", personas=[a, b], third_party_products=[okta],
             scenarios=[], current_licenses=lines,
         ))
-        assert res.rollup.quick_wins[0].displaced_today == 500
+        q = res.rollup.quick_wins[0]
+        assert q.displaced_today == 600
+        assert [(c.persona_id, c.seats) for c in q.covered_by] == [("a", 500), ("b", 100)]
 
 
 def test_untagged_tool_is_credited_per_persona_not_by_raw_seat_count():
@@ -1094,8 +1093,8 @@ def test_untagged_tool_is_credited_per_persona_not_by_raw_seat_count():
 
 def test_quick_win_credits_the_persona_that_holds_its_own_coverage():
     """When the tool-using persona DOES hold covering licensing, it is a real
-    quick win for that persona's overlap — capped at the covering seats it holds
-    (shelfware: 30 of 50 Contractors on E3 → only 30 redundant)."""
+    quick win for everyone in it, as they are priced (D32): 30 seats tagged to 50
+    Contractors cover all 50 (Review asks to fix the seats or split the persona)."""
     ctr = Persona(id="ctr", name="Contractor", headcount=50)
     e3 = CurrentLicenseLine(
         quantity_assigned=30, unit_price_paid_annual=D("380"),
@@ -1110,9 +1109,35 @@ def test_quick_win_credits_the_persona_that_holds_its_own_coverage():
         scenarios=[], current_licenses=[e3],
     ))
     q = res.rollup.quick_wins[0]
-    assert q.displaced_today == 30                       # capped at the 30 E3 seats
-    assert q.credited_annual == D("15000.00")            # 30 × $500/seat
-    assert q.residual_today == 20
+    assert q.displaced_today == 50
+    assert q.credited_annual == D("25000.00")            # 50 × $500 per user
+    assert q.residual_today == 0
+
+
+_U, _T = CoverageScope.PER_USER, CoverageScope.TENANT_WIDE
+
+
+@pytest.mark.parametrize("tags,scope,seats,covered", [
+    # Tagged: everyone in the persona, whether seats are below, at or above it.
+    (("a",), _U, 800, 1000), (("a",), _U, 1000, 1000), (("a",), _U, 1200, 1000),
+    (("a",), _U, 0, 0),                       # no seats at all covers nobody
+    # Untagged: exactly the seats there are, never more than the people.
+    ((), _U, 800, 800), ((), _U, 1000, 1000), ((), _U, 1200, 1000), ((), _U, 46, 46),
+    # Tenant-wide: everyone, whatever the seat count.
+    ((), _T, 800, 1000), ((), _T, 1200, 1000), (("a",), _T, 1, 1000),
+])
+def test_quick_win_when_seats_and_headcount_differ(tags, scope, seats, covered):
+    """ENGINE_SPEC 6.10's worked example: a $60-per-user tool, 1,000 people."""
+    line = CurrentLicenseLine(
+        quantity_assigned=seats, unit_price_paid_annual=D("400"), persona_ids=tags,
+        coverage_scope=scope, covered_outcome_ids=frozenset({IDENTITY}))
+    tool = ThirdPartyProduct(id="t", name="T", annual_cost=D("60000"), covered_count=1000,
+                             delivered_outcome_ids=frozenset({IDENTITY}))
+    r = compute(Engagement(
+        id="e", personas=[Persona(id="a", name="A", headcount=1000)],
+        third_party_products=[tool], scenarios=[], current_licenses=[line])).rollup
+    assert sum(q.displaced_today for q in r.quick_wins) == covered
+    assert r.quick_win_savings_annual == r.headline.run_rate_annual == D(60 * covered)
 
 
 # ---------------------------------------------------------------------------
@@ -1528,13 +1553,14 @@ def test_population_lists_only_the_personas_a_tagged_tool_applies_to():
 # ----- Quick wins: who already has it, through what (Section 6.10 covered_by) -----
 
 def test_quick_win_reports_which_licence_covers_which_persona():
-    """Office holds a dedicated per-user pool (most specific first) and an org-wide
-    pool tops it up; Plant is covered by a tenant-wide line. covered_by names each
+    """Office is covered in full by its own licence, Plant by a tenant-wide line, and
+    an untagged pool covers part of Field, which has neither. covered_by names each
     grant, and its seats add up to displaced_today."""
     office = Persona(id="office", name="Office", headcount=300)
     plant = Persona(id="plant", name="Plant", headcount=26)
-    tool = ThirdPartyProduct(id="mail", name="Mail filter", annual_cost=D("32600"),
-                             covered_count=326, delivered_outcome_ids=frozenset({EMAIL_SEC}))
+    field = Persona(id="field", name="Field", headcount=80)
+    tool = ThirdPartyProduct(id="mail", name="Mail filter", annual_cost=D("40600"),
+                             covered_count=406, delivered_outcome_ids=frozenset({EMAIL_SEC}))
     lines = [
         CurrentLicenseLine(quantity_assigned=280, unit_price_paid_annual=D("264"),
                            sku_reference="Business Premium", persona_ids=("office",),
@@ -1546,13 +1572,13 @@ def test_quick_win_reports_which_licence_covers_which_persona():
                            coverage_scope=CoverageScope.TENANT_WIDE,
                            covered_outcome_ids=frozenset({EMAIL_SEC})),
     ]
-    eng = Engagement(id="e", personas=[office, plant], third_party_products=[tool],
+    eng = Engagement(id="e", personas=[office, plant, field], third_party_products=[tool],
                      scenarios=[], current_licenses=lines)
     q = compute(eng).rollup.quick_wins[0]
     got = sorted((c.persona_name, c.sku_reference, c.seats) for c in q.covered_by)
-    assert got == [("Office", "Business Premium", 280), ("Office", "E3", 20),
+    assert got == [("Field", "E3", 50), ("Office", "Business Premium", 300),
                    ("Plant", "Tenant filter", 26)]
-    assert sum(c.seats for c in q.covered_by) == q.displaced_today == 326
+    assert sum(c.seats for c in q.covered_by) == q.displaced_today == 376
 
 
 def test_population_summary_for_the_keep_or_retire_question():

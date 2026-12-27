@@ -182,9 +182,8 @@ class QuickWinCover:
 class QuickWin:
     """A third-party product whose every delivered outcome is ALREADY covered by
     the customer's current Microsoft licensing — a duplicate they can drop today,
-    with no scenario move. `credited_annual` is the saving on the overlapping
-    population (min of the product's covered_count and the seats that already hold
-    a covering license), on the effective (managed-split) cost basis."""
+    with no scenario move. `credited_annual` is the saving on the
+    people using it whom a current licence already covers (Section 6.10), on the effective (managed-split) cost basis."""
 
     third_party_product_id: str
     third_party_product_name: str
@@ -291,24 +290,23 @@ def _quick_win_seats(
     covering_lines: list,
     personas: dict[str, Persona],
 ) -> tuple[int, list[QuickWinCover]]:
-    """Section 6.10: how many of a tool's seats the CURRENT licensing already
-    covers — the seats retirable today, with no move — and the allocation behind
-    it (which licence covered how many of which persona's seats).
+    """Section 6.10: how many of the people using a tool the CURRENT licensing
+    already covers — retirable today, with no move — and the allocation behind it
+    (which licence covered how many of which persona's people).
 
-    Seats are finite and personal. Each covering line entitles seats — its whole
-    population when TENANT_WIDE, exactly its assigned seats when PER_USER — and
-    those seats are matched against the headcount of the personas that actually
-    USE the tool (its tags, or everyone when it is untagged). A seat is never
-    counted twice: a per-user line shared by several personas is ONE pool, not a
-    full allowance for each, and an untagged line is unattributed seats, not a
-    universal entitlement.
+    A line covers people the way it is priced (D32). Tagged to personas, or
+    TENANT_WIDE, it covers everyone in the personas it applies to that USE the tool
+    (its tags, or everyone when it is untagged); a seat count that doesn't match
+    their headcount is flagged in Review and never moves the number. A tagged
+    per-user line with no seats at all covers nobody.
 
-    Per-user pools are allocated most-specific-first (fewest personas, then by
-    persona id), so a persona's own dedicated line fills it before an org-wide
-    pool is drawn on, and the result never depends on input order. With tag sets
-    that overlap without nesting, this greedy pass can leave a seat unplaced that
-    a perfect matching would use; it never places a seat that does not exist, so
-    the error is always toward under-crediting.
+    An UNTAGGED per-user line is the exception: its seats were never attributed to
+    anyone, so they are one finite pool, drawn on once for the people nothing else
+    covers. 46 untagged seats cover 46 people, not everyone.
+
+    Whole-persona lines go first (tenant-wide, then fewest personas), so the pool is
+    left for personas with nothing of their own; the order never depends on input
+    order.
     """
     pop = sorted(
         pid for pid in (product.persona_ids or personas.keys()) if pid in personas
@@ -317,37 +315,32 @@ def _quick_win_seats(
         return 0, []
     # Headcount not yet shown to hold covering licensing.
     unmet = {pid: personas[pid].headcount for pid in pop}
-
-    def applies_to(line) -> list[str]:
-        """The tool-using personas this line covers (an untagged line is org-wide)."""
-        return sorted(pid for pid in (line.persona_ids or pop) if pid in unmet)
-
     covers: list[QuickWinCover] = []
 
-    def record(pid: str, line, seats: int) -> None:
-        if seats > 0:
+    def grant(pid: str, line, people: int) -> None:
+        if people > 0:
             covers.append(QuickWinCover(persona_id=pid, persona_name=personas[pid].name,
-                                        sku_reference=line.sku_reference, seats=seats))
+                                        sku_reference=line.sku_reference, seats=people))
+            unmet[pid] -= people
 
-    for line in covering_lines:
-        if line.coverage_scope is CoverageScope.TENANT_WIDE:
-            for pid in applies_to(line):
-                record(pid, line, unmet[pid])
-                unmet[pid] = 0
+    def is_tenant_wide(line) -> bool:
+        return line.coverage_scope is CoverageScope.TENANT_WIDE
 
-    per_user = sorted(
-        (l for l in covering_lines if l.coverage_scope is CoverageScope.PER_USER),
-        # Untagged lines reach everyone, so they sort last (len(pop) + 1).
-        key=lambda l: (len(l.persona_ids) or len(pop) + 1, sorted(l.persona_ids)),
-    )
-    for line in per_user:
+    whole = [l for l in covering_lines
+             if is_tenant_wide(l) or (l.persona_ids and l.quantity_assigned > 0)]
+    whole.sort(key=lambda l: (not is_tenant_wide(l), len(l.persona_ids) or len(pop) + 1,
+                              sorted(l.persona_ids), l.sku_reference))
+    for line in whole:
+        for pid in pop:
+            if applies_to(line.persona_ids, pid):
+                grant(pid, line, unmet[pid])
+
+    pools = [l for l in covering_lines if not is_tenant_wide(l) and not l.persona_ids]
+    for line in sorted(pools, key=lambda l: l.sku_reference):
         seats = max(line.quantity_assigned, 0)
-        for pid in applies_to(line):
-            if seats <= 0:
-                break
+        for pid in pop:
             take = min(seats, unmet[pid])
-            record(pid, line, take)
-            unmet[pid] -= take
+            grant(pid, line, take)
             seats -= take
 
     # No cap at the tool's seats: each person is priced per user (D32).

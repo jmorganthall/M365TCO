@@ -4,7 +4,8 @@ seats, or the whole population it applies to?
 The distinction is load-bearing for quick wins (ENGINE_SPEC 6.10). An UNTAGGED
 line was previously read as "everyone holds this", so a 46-seat Microsoft 365 E3
 entered org-wide credited thousands of seats of a duplicate MFA tool as
-redundant today. A per-user line entitles exactly what was assigned; only a
+redundant today. An untagged per-user line entitles exactly what was assigned; a
+line tagged to personas covers everyone in them, as it is priced (D32); a
 tenant-wide line covers the whole population.
 """
 

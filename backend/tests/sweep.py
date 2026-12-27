@@ -265,16 +265,19 @@ def _tool_population(tool: ThirdPartyProduct, eng: Engagement) -> int:
     return sum(p.headcount for p in eng.personas)
 
 
-def _entitled_seats(line: CurrentLicenseLine, eng: Engagement) -> int:
-    """Seats this line actually entitles: its assigned seats when per-user, or
-    the headcount it applies to when tenant-wide. This is the ceiling on how many
-    people it can make redundant — the customer cannot hold more coverage than
-    they bought."""
-    if line.coverage_scope is CoverageScope.TENANT_WIDE:
-        if line.persona_ids:
-            return sum(p.headcount for p in eng.personas if p.id in line.persona_ids)
-        return sum(p.headcount for p in eng.personas)
-    return line.quantity_assigned
+def _expected_covered(tool: ThirdPartyProduct, eng: Engagement) -> int:
+    """How many of the tool's people today's licences cover (6.10), counted without
+    allocating: everyone in a persona that a tenant-wide or tagged line reaches,
+    then the untagged seats, at most once each, for the people left."""
+    lines = _covering_lines(tool, eng)
+    held = [l for l in lines if l.coverage_scope is CoverageScope.TENANT_WIDE
+            or (l.persona_ids and l.quantity_assigned > 0)]
+    pool = sum(l.quantity_assigned for l in lines
+               if l.coverage_scope is CoverageScope.PER_USER and not l.persona_ids)
+    users = [p for p in eng.personas if not tool.persona_ids or p.id in tool.persona_ids]
+    whole = sum(p.headcount for p in users
+                if any(not l.persona_ids or p.id in l.persona_ids for l in held))
+    return whole + min(pool, sum(p.headcount for p in users) - whole)
 
 
 def _covering_lines(tool: ThirdPartyProduct, eng: Engagement) -> list[CurrentLicenseLine]:
@@ -351,13 +354,13 @@ def check(case: Case) -> list[str]:
         if q.displaced_today > pop:
             fail("qw-population",
                  f"displaced {q.displaced_today} > population using the tool {pop}")
-        # THE bound the 46-seat over-credit broke: a covering line can only make
-        # as many people redundant as it entitles.
-        entitled = sum(_entitled_seats(l, eng) for l in _covering_lines(tool, eng))
-        if q.displaced_today > entitled:
+        # The 46-seat over-credit: untagged seats never cover more people than
+        # there are seats, while a tagged line covers its whole persona.
+        expected = _expected_covered(tool, eng)
+        if q.displaced_today != expected:
             fail("qw-entitlement",
-                 f"displaced {q.displaced_today} > seats the covering licences "
-                 f"entitle {entitled}")
+                 f"displaced {q.displaced_today} != people the covering licences "
+                 f"reach {expected}")
         # D32: never more than the price per user × the people who hold the tool.
         cap = (tool.per_unit_annual_cost * pop).quantize(CENT)
         if q.credited_annual < 0 or q.credited_annual > cap:
