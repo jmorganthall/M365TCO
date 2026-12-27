@@ -368,8 +368,8 @@ linked to the first by `parent_persona_id`:
   upsert by natural key keeping the latest active row by `effective_end_date`.
   `segment` is stored per row; `GET /api/catalog/skus` accepts `segment` / `term`
   / `billing` filters and returns the FULL catalog by default (`limit` is opt-in,
-  never a silent cap); `GET /api/catalog/segments` lists the distinct segments
-  present for the data-driven pickers. The AI mapper lives in `services/ai.py`
+  never a silent cap); `GET /api/catalog/basis-options` lists the distinct segments,
+  terms and billing plans present for the data-driven pickers. The AI mapper lives in `services/ai.py`
   (`suggest_bundle_mappings` + pure `normalize_bundle_suggestions`) with its
   editable instructions in the `sku_bundle_map` AiPrompt.
 - **CRUD:** read-only pricing over the API (`GET /api/catalog/skus`); prices written
@@ -948,14 +948,12 @@ startup (`db._RETIRED_TABLES`). The tool's disposition is still calculated on re
 - `GET …/review` (`services/review.py`) — every check that works without AI, each
   with the walkthrough step that fixes it, and the list of what is **left out**
   because it wasn't answered (unused seats, tools with no cost / users / uses,
-  unconfirmed gaps, undecided partly-replaced tools). A pure read: it runs the
+  unconfirmed gaps). A pure read: it runs the
   engine without persisting.
 - `GET …/readout.html` and `POST …/customer-report.pdf` (`services/readout.py`) —
   one document (TARGET_SCHEMA D26): the HTML readout, and the same HTML printed by
-  WeasyPrint as the leave-behind. Cover, the headline (the run rate over the
-  horizon, each source's share of the savings, the ramp), quick wins, a page per
-  persona, the spend bridge, every third-party tool, assumptions with *How we
-  calculated this* from `app/content/help_text.json`, and next steps. Branded by
+  WeasyPrint as the leave-behind. Its layout is `GUIDED_PLAN.md` phases 15, 16 and
+  19; the methodology text comes from `app/content/help_text.json`. Branded by
   `PracticeBranding`. It only displays computed numbers; anything left out does not
   appear.
 - `GET /api/help-text` — that same help-text file, for the GUI tooltips. Content,
@@ -1207,11 +1205,9 @@ The global library is never mutated by workshop edits — this is the
 Review and Workshop value uses (`GET …/result`; `POST …/compute` is a deprecated
 alias). It writes nothing:
 1. **Hydrate** ORM rows into pure engine dataclasses, applying the **ratify gate**
-   (only `ratified` coverage becomes outcome sets) and reading operator-owned
-   disposition fields.
+   (only `ratified` coverage becomes outcome sets).
 2. Run the pure engine (`tco_engine.compute`).
-3. Order the result for display and flag operator decisions that currently have
-   no effect (`decision_not_applicable`). Nothing is written back: every read
+3. Order the result for display. Nothing is written back: every read
    reflects every edit, so there is no separate recompute step.
 4. It then appends the **license-limit evaluation**
    (`services/limits.evaluate`, §4.4e) as `license_limits` and
@@ -1221,7 +1217,7 @@ alias). It writes nothing:
    nothing, riding on every readout consumer (compute, HTML/xlsx export,
    snapshot). `new_outcomes` also grounds the AI business-narrative prompt
    ("why these capabilities matter for this persona at this customer").
-5. The readout surfaces (Readout tab, HTML export) render the spend bridge and
+5. The Readout tab renders the spend bridge and
    the headline move summary **per persona** purely from the serialized
    per-scenario fields (`target_spend_annual`, `current_microsoft_annual`,
    `offsets`, `delta_annual`) — the pre-aggregation form of the same numbers the

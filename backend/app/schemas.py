@@ -302,11 +302,6 @@ class PersonaCarveIn(BaseModel):
 
 
 # ---- Outcome ----
-class SeatCapSplitIn(BaseModel):
-    """Confirm a seat-cap split; `name` overrides the carve-out's default name."""
-    name: str = ""
-
-
 class OutcomeIn(BaseModel):
     # Default "" so partial PATCH bodies validate (create guards non-empty).
     name: str = ""
@@ -669,14 +664,6 @@ class CustomerResearchRequest(BaseModel):
     website: str = ""
     industry: str = ""
     employee_count: Optional[int] = None
-
-
-class AiPromptOut(ORMModel):
-    key: str
-    label: str
-    description: str
-    instructions: str
-    is_default: bool = False
 
 
 class AiPromptUpdate(BaseModel):

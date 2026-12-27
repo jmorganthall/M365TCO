@@ -33,21 +33,6 @@ def _require_engagement(db: Session, engagement_id: str) -> models.Engagement:
     return eng
 
 
-def _derived_covers(db: Session, tp: models.ThirdPartyProduct) -> int:
-    """Combined headcount of the personas this product is tagged to. Queried by
-    the link's persona_id (not the relationship) so it is correct for links that
-    are still pending flush."""
-    persona_ids = [pl.persona_id for pl in tp.persona_links]
-    if not persona_ids:
-        return 0
-    return sum(
-        p.headcount or 0
-        for p in db.execute(
-            select(models.Persona).where(models.Persona.id.in_(persona_ids))
-        ).scalars()
-    )
-
-
 # ---------- Personas ----------
 @router.get("/personas", response_model=list[schemas.PersonaOut])
 def list_personas(engagement_id: str, db: Session = Depends(get_db)):

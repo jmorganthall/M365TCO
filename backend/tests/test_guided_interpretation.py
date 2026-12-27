@@ -118,13 +118,13 @@ def test_headcount_mismatch_finding():
     assert not [f for f in interpret(_raw()).findings if f.code == "headcount_mismatch"]
 
 
-def test_summary_counts_down_and_totals_the_baseline():
+def test_summary_totals_the_groups_and_the_baseline():
     i = interpret(_raw(tools=(_tool(extra_seats_answer="PeopleWhoStay"),), supported_headcount=1500))
     s = i.summary
-    assert s["groups_headcount"] == 1200 and s["remaining_headcount"] == 300
+    assert s["groups_headcount"] == 1200 and s["supported_headcount"] == 1500
     assert s["baseline_tools_annual"] == D("120000.00") and s["standing_annual"] == D("30000.00")
     assert s["baseline_total_annual"] == sum(b.total_annual for b in i.baselines)
-    assert interpret(_raw()).summary["remaining_headcount"] is None
+    assert interpret(_raw()).summary["supported_headcount"] is None
 
 
 def test_persona_view_after_is_today_plus_the_delta(client):

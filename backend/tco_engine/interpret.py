@@ -794,11 +794,8 @@ def interpret(raw: RawEngagement) -> Interpreted:
     groups_hc = sum(p.headcount for p in raw.personas)
     total_annual = sum((b.total_annual for b in baselines), ZERO)
     summary = {
-        # GUIDED_PLAN G8: the groups count down to the headcount IT supports.
         "supported_headcount": raw.supported_headcount,
         "groups_headcount": groups_hc,
-        "remaining_headcount": (raw.supported_headcount - groups_hc
-                                if raw.supported_headcount is not None else None),
         # G3: everyone's all-in cost today, and seats outside the personas that stay.
         "baseline_microsoft_annual": sum((b.microsoft_annual for b in baselines), ZERO),
         "baseline_tools_annual": sum((b.tools_annual for b in baselines), ZERO),

@@ -61,19 +61,6 @@ def result_to_dict(result: EngineResult) -> dict:
                 "is_managed": d.is_managed,
                 "tooling_pct": _num(d.tooling_pct),
                 "renewal_date": d.renewal_date,
-                "population": [
-                    {"persona_id": p.persona_id, "persona_name": p.persona_name,
-                     "headcount": p.headcount, "status": p.status,
-                     "missing_outcome_ids": list(p.missing_outcome_ids)}
-                    for p in d.population
-                ],
-                "unassigned_count": d.unassigned_count,
-                "uncovered_count": d.uncovered_count,
-                "uncovered_annual": _num(d.uncovered_annual),
-                "remaining_persona_count": d.remaining_persona_count,
-                "replaced_count": d.replaced_count,
-                "held_count": d.held_count,
-                "over_licensed_only": d.over_licensed_only,
             }
             for d in result.dispositions
         ],

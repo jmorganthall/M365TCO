@@ -147,8 +147,8 @@ def test_price_sheet_csv_import(client):
     # Filtering to a segment returns only that segment's rows.
     edu_only = client.get("/api/catalog/skus?segment=Education").json()
     assert [s["segment"] for s in edu_only] == ["Education"]
-    # The distinct-segments endpoint surfaces what the sheet contained.
-    segs = client.get("/api/catalog/segments").json()["segments"]
+    # The pickers' value lists surface what the sheet contained.
+    segs = client.get("/api/catalog/basis-options").json()["segments"]
     assert "Commercial" in segs and "Education" in segs
     assert segs[0] == "Commercial"  # known defaults first
 

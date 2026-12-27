@@ -87,13 +87,6 @@ def backfill_limit_members(db: Session) -> None:
         db.commit()
 
 
-def _members_by_limit(db: Session) -> dict[str, set[str]]:
-    out: dict[str, set[str]] = {}
-    for m in db.execute(select(models.LicenseLimitMember)).scalars().all():
-        out.setdefault(m.license_limit_id, set()).add(m.bundle_id)
-    return out
-
-
 def member_bundle_ids(db: Session, limit_id: str) -> list[str]:
     return [
         m.bundle_id

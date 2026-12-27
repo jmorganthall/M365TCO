@@ -339,7 +339,7 @@ def persona_ledgers(i, result: dict) -> dict:
                 continue
             sw_goes, ms_goes = t.id in retired, (m is not None and m.id in retired)
             today.append({"kind": "tool", "tool_id": t.id, "name": t.name, "annual": q2(sw + ms),
-                          "per_user_monthly": pm(sw + ms), "managed_annual": q2(ms),
+                          "per_user_monthly": pm(sw + ms),
                           "goes": sw_goes and (ms_goes or not ms),
                           "partly": (sw_goes or ms_goes) and not (sw_goes and (ms_goes or not ms))})
             if sw_goes:
@@ -731,7 +731,6 @@ def outcome_vendors_view(i, result: dict) -> dict:
             unnamed.add(_vendor_name(i, t.id))
     return {"rows": rows,
             "vendors_today": order(today_n), "vendors_after": order(after_n),
-            "outcomes_today": today_n, "outcomes_after": after_n,
             "spend_today": q0({v: spend_today.get(v, zero) for v in today_n}),
             "spend_after": q0({v: spend_after.get(v, zero) for v in after_n}),
             "vendor_not_entered": sorted(v for v in unnamed if v in today_n or v in after_n),

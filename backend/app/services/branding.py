@@ -141,11 +141,6 @@ def sanitize_rich(value: str | None) -> str:
     return out
 
 
-def plain_text(value: str | None) -> str:
-    """The rich text without markup (for places that take a plain string)."""
-    return html.unescape(re.sub(r"<[^>]+>", " ", value or "")).strip()
-
-
 # ---- The record ----------------------------------------------------------------
 
 def get(db: Session) -> models.PracticeBranding:

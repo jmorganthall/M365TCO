@@ -182,11 +182,6 @@ are left out (§5) and the card, Coverage check and Review all say so.
   AE can change it.
 - Each persona shows its saving and the capabilities it gains. Where the best plan costs
   more, the persona leads with the capabilities gained.
-- **Ask**, for any tool only partly replaced: keep it for the remaining users, or
-  retire it?
-  - *Keep* maps to today's intended residual.
-  - *Retire* maps to today's forced full elimination, and its reason is required.
-  - Unanswered means the tool is assumed kept.
 - **Expander:**
   - add-ons;
   - discount or a typed net price;
@@ -323,7 +318,6 @@ Nothing is counted that the customer could not confirm.
 | What a tool is used for | The tool can't be displaced, so it is left out. |
 | A capability gap | It is not claimed as new. |
 | Whether unused seats are intended | They are not counted. |
-| Keep or retire a partly replaced tool | The tool is assumed kept. Its remaining cost stays in the future state. |
 | A renewal date | Treated as month-to-month: counted from day one, and marked "no date" (§4). |
 | What a Microsoft licence delivers, when the library doesn't know it | Its cost still counts, but its persona's capability changes are left out of the readout and the PDF (W12). |
 
@@ -346,7 +340,6 @@ These checks work without AI:
 - missing renewal dates (a note: they count from day one);
 - unused seats not yet answered;
 - capability gaps not yet answered;
-- partly replaced tools with no keep-or-retire answer;
 - the existing checks in `backend/app/services/compute.py` (`persona_coverage_gaps`,
   `dropped_capability`):
   - a future plan with no mapped capabilities;
@@ -363,34 +356,10 @@ With AI on, the AI sanity check adds its findings to the same list.
 > out per user per month (the bottom line with every group, the tool inventory, what
 > each person costs today, one page per group, seats outside the groups); the
 > quick-wins page, the spend bridge and the item-by-item tool and timing tables are
-> gone from it (the spreadsheet export keeps the detail). The list below is the
-> earlier layout, kept for its history.
+> gone from it (the spreadsheet export keeps the detail).
 
 The PDF is the leave-behind for the customer. It is the HTML readout printed: one
-design, one template (TARGET_SCHEMA D26), branded by the practice once (D25):
-
-1. **Cover:** on white, the practice logo and the customer's logo side by side (either
-   may be absent), the customer's name as the title, the subtitle, and the headline
-   figure; a band in the practice's primary colour with the brand's diagonal accent,
-   the dates and the tagline. Headings throughout are short and in Title Case.
-2. **The Opportunity:**
-   - the headline: the full run rate over the period modelled ("$X saved over 36
-     months at full run rate"), the run rate per year beside it, and when it is reached;
-   - its sources — ① duplicate tools, ② each persona's move, ③ unused licences — each
-     per year with its share of the savings (a cost is a "less" line with no share);
-   - the ramp: a bar per year, the full run rate, and what lands within the period.
-3. **Quick wins:** tools the current licences already cover.
-4. **One page per persona:** the narrative (when generated), today's licences and
-   tools, the recommended plan and what it replaces, the economic impact itemised to
-   its run rate, and capability changes as chips.
-5. **How we get to the number:** the spend bridge, one column per persona up to three.
-6. **What happens to each tool:** today's third-party spend split into retired now,
-   retired by the new plans, remaining on reduced tools and kept; then each tool.
-7. **What these figures rest on:** current licensing and prices (negotiated prices
-   disclosed), the assumptions, "Not part of this workshop", unused licences, how the
-   run rate is timed, and *How we calculated this* (the tooltips' text, §9).
-8. **Where we go from here:** next steps, the co-investment range when it applies,
-   and the practice's closing block.
+design, one template (TARGET_SCHEMA D26), branded by the practice once (D25).
 
 A running footer carries the practice logo, the customer, the date, the practice's
 disclaimer and the page number. Anything left out (§5) does not appear. The Excel
@@ -487,7 +456,6 @@ everything else sits in the card's expander.
 
 No change is needed for:
 
-- the keep-or-retire answer: it uses `tool_decisions`, §5.4;
 - the Presented snapshot made with the PDF: §8;
 - one scenario per persona: §5.2.
 
