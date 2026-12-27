@@ -151,6 +151,7 @@ Each phase is one pull request to `main`, with its tests.
 | 17 | How a tool is compared: this contract change (G27, D33) | done |
 | 18 | The comparison answer: field, interpreter, Review, GUI and PDF (G27) | done |
 | 19 | The outcome view in the PDF: vendors today → with the plans (G28) | done |
+| 20 | The Readout screen says what the PDF says (below) | done |
 
 **Phase 15, the customer PDF.** It reports answers and asks nothing. It opens on the
 headline and one table of every group: people, today, future and change per user per
@@ -186,3 +187,14 @@ conversation. The "already covered by your
 licences" split leaves the headline: it only times when a saving can start. Long
 detail tables (each timed item, each tool's disposition) move to the spreadsheet
 export.
+
+**Phase 20, one document on screen and on paper.** What the readout says (headings,
+formatted figures, tables, and the shapes of the outcome picture) is written once, in
+`services/readout_content`, and served as `views.readout`. The PDF and HTML readout
+print it; the Readout screen draws it in the app's colours, in the same order. A
+wording or figure change is made there and shows in both. The cover, footer and
+closing block belong to the document only. Below the document, *Working detail* holds
+what only the team needs and the PDF leaves out: each amount and its renewal, tools
+today's licences already cover, why a group gains nothing new, the spend line by line,
+licence limits, what happens to each tool, and snapshots. Each group keeps its number
+trace and its narrative editor.

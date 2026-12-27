@@ -22,7 +22,7 @@ from tco_engine.engine import EngineResult
 from tco_engine.engine import compute as engine_compute
 
 from .. import models
-from . import compute, limits, raw
+from . import compute, limits, raw, readout_content
 from . import personas as persona_order
 from .serialize import result_to_dict
 
@@ -79,6 +79,10 @@ def current_result(db: Session, engagement_id: str) -> dict:
     result["views"]["outcome_vendors"] = outcome_vendors_view(interp, result)
     result["views"]["sections"] = sections_view(interp, result)
     result["views"]["mdr"] = mdr_view(interp, result)
+    # What the customer document says, section by section: the PDF prints it and the
+    # Readout screen draws it, so both show the same words and figures.
+    result["views"]["readout"] = readout_content.content(
+        eng, interp, result, compute.persona_coverage_gaps(db, engagement_id))
     return result
 
 

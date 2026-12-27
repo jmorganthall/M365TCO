@@ -241,7 +241,8 @@ are left out (§5) and the card, Coverage check and Review all say so.
 ### Step 7 — Summary and PDF
 
 - **Show:**
-  - the run rate and its three sub-lines, then the ramp (§4);
+  - the customer document's own content, section by section, in the PDF's words and
+    figures (GUIDED_PLAN phase 20), then the team's working detail;
   - the number of years to model (the default is 3).
 - **Expander:** branding colours; the partner funding (ECIF) note.
 - **Produce the PDF** (§7). Producing it saves a Presented snapshot (TARGET_SCHEMA §8),

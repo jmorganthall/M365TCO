@@ -227,8 +227,8 @@ export function SummaryCard({ engagement, onUpdate, onPdfCreated }) {
         <button onClick={createPdf} disabled={making}>{making ? 'Creating…' : 'Create customer PDF'}</button>
       </div>
       <p className="hint" style={{ margin: '.3rem 0 .6rem' }}>
-        The same document as the readout: the cover, what it's worth, a page per persona, the
-        accounting, every tool and the assumptions. Your practice's logo, colours and wording are
+        The same words and figures as the readout below, with a cover, one page per group and
+        your closing block. Your practice's logo, colours and wording are
         set once in Settings → Readout branding. <Help k="summary.pdf" />
         {presented && <> Last created <b>{new Date(presented.created_at).toLocaleString()}</b> — those are the
           numbers the customer was handed.</>}

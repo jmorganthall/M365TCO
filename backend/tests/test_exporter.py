@@ -143,14 +143,14 @@ def test_readout_shows_every_group_per_user(client):
     # year), $50.00 on E5, +$33.33; Engineering $16.67 → $33.33, +$16.66 (after − today, as shown).
     table = html.split("<h2>Per User, per Month</h2>")[1].split("</table>")[0]
     assert ("<td class='num'>100</td><td class='num'>$16.67</td><td class='num'>$50.00</td>"
-            "<td class='num'><b><span>+$33.33</span></b></td>") in table
+            "<td class='num'><b>+$33.33</b></td>") in table
     assert ("<td class='num'>50</td><td class='num'>$16.67</td><td class='num'>$33.33</td>"
-            "<td class='num'><b><span>+$16.66</span></b></td>") in table
+            "<td class='num'><b>+$16.66</b></td>") in table
     # The Sales page: today Okta $16.67 a user; the plan $50.00; the change +$33.33.
     sales = html.split("<h1>Sales</h1>")[1].split("</section>")[0]
     assert "<tr><td>Okta</td><td class='num'>$16.67</td>" in sales
     assert "<tr><td>Microsoft 365 E5</td><td class='num'>$50.00</td>" in sales
-    assert "+$33.33</span> <span class='per'>per user per month · <span>+$40,000</span> a year" in sales
+    assert "+$33.33 <span class='per'>per user per month · +$40,000 a year" in sales
     # New capabilities: the targets cover far more than Okta (identity-sso)
     # delivers today, so each persona's page lists its newly-lit capabilities.
     sales_page = html.split("<h1>Sales</h1>")[1].split("<section")[0]

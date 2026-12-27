@@ -156,15 +156,6 @@ table.bridge th { font-size: .8rem; padding: .3rem .55rem; vertical-align: botto
 table.bridge th.num { white-space: normal; min-width: 7.5rem; max-width: 13rem; }
 table.bridge th .bridge-plan { display: block; font-weight: 400; }
 table.bridge td:first-child { min-width: 16rem; }
-ul.moves { list-style: none; margin: .4rem 0 0; padding: 0; }
-/* Two columns per move line: fixed amount column, wrapping description — a
-   long bundle name wraps within its own column, never under the amount. */
-ul.moves li { margin: .18rem 0; display: flex; gap: .55rem; align-items: baseline; }
-.move-amt { flex: 0 0 8.5rem; font-weight: 700; }
-.move-desc { flex: 1; min-width: 0; }
-/* Hero component card: content left, share-of-total percentage top-right. */
-.hero-part { display: flex; align-items: center; gap: 1rem; }
-.hero-part-main { flex: 1; min-width: 0; }
 /* A licence line set aside as out of scope: listed, in no number. */
 tr.row-out > td { opacity: .55; }
 /* The ramp: a bar per modelled year, then the full run rate. */
@@ -179,10 +170,44 @@ tr.row-out > td { opacity: .55; }
 .ramp-bar.pos { background: #22a06b; }
 .ramp-bar.neg { background: #b565a8; }
 .ramp-value { flex: 0 0 9rem; text-align: right; }
-.ramp-total { justify-content: space-between; border-top: 1px solid var(--border, #2d3561); padding-top: .4rem; }
-.ramp-total .ramp-label { flex: 1 1 auto; }
 @media (max-width: 600px) { .ramp-label { flex-basis: 4.5rem; } .ramp-value { flex-basis: 6.5rem; } }
-.part-pct { flex: 0 0 auto; font-size: 1rem; font-weight: 600; color: var(--muted); opacity: .55; letter-spacing: -.02em; line-height: 1; }
+/* The readout's sections (ReadoutSections.jsx): the customer document's content. */
+.ro-eyebrow { color: var(--muted); font-size: .76rem; font-weight: 600; }
+.ro h3 { margin: 24px 0 4px; font-size: .92rem; }
+.ro-per { font-size: 1rem; font-weight: 400; color: var(--muted); }
+.ro-sentence { font-size: 1.05rem; font-weight: 600; margin: 0 0 4px; max-width: 65ch; }
+.ro-note { margin: 4px 0 8px; font-size: .84rem; max-width: 65ch; }
+.ro-aside { font-size: .78rem; font-weight: 400; }
+.ro-table td { vertical-align: top; }
+.ro-table .ro-subtotal td { font-weight: 600; }
+.ro-table .ro-total td, .ro-table tfoot td { border-top: 1px solid var(--muted); border-bottom: none; font-weight: 700; }
+.ro-table.ro-waterfall { max-width: 520px; margin-top: 16px; }
+.ro-ledger th.num, .ro-ledger td.num { width: 8.5rem; }
+.ro-ramp-full { border-top: 1px solid var(--border); padding-top: 8px; }
+.ro-change { font-size: 1.4rem; font-weight: 700; }
+.ro-chips-label { margin: 16px 0 4px; }
+.ro-list { margin: 8px 0; padding-left: 24px; }
+.ro-list li { margin: 8px 0; max-width: 80ch; }
+.ro-prose { max-width: 65ch; }
+.ro-working { margin: 32px 0 0; font-size: 1.1rem; }
+.ro-working + .hint, .ro-narrative-note { color: var(--muted); font-size: .84rem; margin: 0 0 16px; }
+.card.more { margin-top: 0; }
+.card.more > summary { font-weight: 600; }
+/* The outcome picture: what moves in the accent, what stays in grey. */
+.ro-flow-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ro-flow { min-width: 640px; }
+.ro-flow svg { display: block; width: 100%; }
+.ro-flow-heads { display: grid; grid-template-columns: 259fr 212fr 171fr; font-size: .8rem; font-weight: 600; margin: 8px 0; }
+.ro-flow path { fill: none; }
+.ro-flow path.moves { stroke: var(--accent-text); }
+.ro-flow path.stays { stroke: var(--muted); }
+.ro-flow circle { fill: var(--accent-text); }
+.ro-flow text { fill: var(--ink); }
+.ro-flow .pill rect, .ro-flow .microsoft rect { fill: var(--accent); }
+.ro-flow .pill text, .ro-flow .microsoft text { fill: #fff; }
+.ro-flow .stays rect { fill: var(--panel2); stroke: var(--border); }
+.ro-flow .goes rect { fill: var(--panel); stroke: var(--border); }
+.ro-flow .goes text { fill: var(--muted); }
 /* The readout's action bar: one horizontal row of controls across the top of
    the headline card, wrapping on narrow screens. */
 .readout-toolbar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center;
@@ -295,11 +320,11 @@ button.chip-btn:hover { filter: brightness(1.25); }
   .card table:not(.resp-table) td:first-child,
   .card table:not(.resp-table) th:first-child { min-width: 190px; }
 
+  /* A readout table's closing words column keeps room to wrap in phrases. */
+  .ro-table td:last-child:not(.num) { min-width: 14rem; }
+
   /* Field grids collapse to a single column. */
   .grid.c2, .grid.c3, .grid.c4 { grid-template-columns: 1fr; }
-
-  /* Move-line amount column narrows so the description keeps room. */
-  .move-amt { flex-basis: 6.5rem; }
 
   /* Settings page: let its two-column layout stack on mobile. */
   .settings-layout { flex-direction: column; }

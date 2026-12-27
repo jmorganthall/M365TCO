@@ -217,7 +217,7 @@ def test_quick_wins_surface_in_readout(client):
     # The tool is in the inventory, and with no plan for KW the quick win shows in
     # how the bottom line adds up (GUIDED_PLAN phase 15: no quick-wins page).
     assert "<h1>Your Third-Party Tools</h1>" in html_body and "<b>Okta</b>" in html_body
-    assert ("<tr class=''><td>Duplicate tools, groups with no plan</td>"
+    assert ("<tr><td>Duplicate tools, groups with no plan</td>"
             "<td class='num'><span class='pos'>−$45,000</span></td></tr>") in html_body
 
 

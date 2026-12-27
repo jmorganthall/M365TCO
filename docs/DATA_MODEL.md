@@ -952,10 +952,10 @@ startup (`db._RETIRED_TABLES`). The tool's disposition is still calculated on re
   engine without persisting.
 - `GET …/readout.html` and `POST …/customer-report.pdf` (`services/readout.py`) —
   one document (TARGET_SCHEMA D26): the HTML readout, and the same HTML printed by
-  WeasyPrint as the leave-behind. Cover, the headline (the run rate over the
-  horizon, each source's share of the savings, the ramp), quick wins, a page per
-  persona, the spend bridge, every third-party tool, assumptions with *How we
-  calculated this* from `app/content/help_text.json`, and next steps. Branded by
+  WeasyPrint as the leave-behind. What it says is `views.readout`
+  (`services/readout_content.py`), which the Readout screen draws too, so both show
+  the same words and figures (GUIDED_PLAN phase 20, which lists the sections). The
+  method text comes from `app/content/help_text.json`. Branded by
   `PracticeBranding`. It only displays computed numbers; anything left out does not
   appear.
 - `GET /api/help-text` — that same help-text file, for the GUI tooltips. Content,
