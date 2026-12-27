@@ -65,8 +65,9 @@
 | D29 | **A carve-out family decides each tool together.** A persona and its carve-outs are the same people (D11), so for each third-party tool they hold, either every member's plan retires it or none does. The family takes whichever costs the whole family less, summed over every member; on a tie, the tool retires (Microsoft). Each member then gets its cheapest plan within that decision, and that is its recommendation. A member's own cheapest plan is still shown beside it when it costs less and decides differently. Personas outside a family are unchanged (D28). Plans already chosen are never changed; a member whose chosen plan decides a tool differently from the rest of its family is flagged. | §7 |
 | D30 | **Workshop value is read from delivered workshops, never named.** A person marks a workshop delivered on Summary & PDF, the last step; that records who and when and freezes the results as a snapshot. The Workshop value page rolls every delivered workshop up into totals and headlines — by workshop, never by persona — and never shows a customer's name or id. Each figure is shown two ways, as completed (the frozen snapshot) and if completed today (a read-only recompute), led by the stronger. It stores nothing. | §4.1, §7.2, §8 |
 | D31 | **Microsoft licensing is replaced like for like; spend no persona holds is carried forward.** A move retires a persona's share of a current Microsoft licence line only when what the line delivers goes on after the move, the same test a third-party tool passes (§6.3 definition 9). (a) **One-off licences:** a line, or seats on a line, that no persona holds (a line marked one-off, or seats beyond the people the line applies to; *an Org-wide or untagged line with fewer seats than the people is priced per user, D32*) is asked about on the current licensing step and, until answered, read as a one-off: carried forward at the same cost before and after, so it never changes any delta. The readout shows it in the expected total Microsoft spend, never in a saving. (b) **Add-on and standalone lines** (Copilot, Teams Phone, Power BI and the like) retire for a persona only when its future plan covers every outcome they deliver; otherwise they are kept and carried forward unless the customer answers that they go. (c) **The persona's base plan** always gives way to its future base, but each outcome it delivers that the future plan does not is asked: *not needed* lets the saving stand; *keep*, or no answer, prices the cheapest eligible add-on that restores it as a remaining cost of the future plan, derived and never written to the scenario's add-ons. With no add-on that restores it, the scenario is incomplete (§5.2) until answered. A recommended plan (D28) already keeps everything, so (b) and (c) never change it. | §4.4, §5.6, §5.7, §6.3, §7 |
-| D32 | **A price per user, never a headcount spread.** Every tool and every Microsoft licence line has one price per user, read straight from what was entered: a licence's price per seat (a tenant-wide line: its cost ÷ the people it applies to); a tool's effective cost ÷ its seats, or ÷ the people in the personas it applies to when no seat count is given. A persona costs that price × its headcount, today and in the future state; Org-wide ("All groups") is every persona, priced the same way. Seats beyond the people are a separate extra-seats line at the same price per user, in no persona: answered as going (tool `ExtraSeats`, licence `HeldByPersonas`) they are a saving of their own once every persona that holds them moves off; otherwise, or unanswered, they are kept (a licence's are the D31 one-off part). Fewer seats than the people is priced per user too, with no line of its own, and Review names the difference. No answer ever changes a price per user. Replaces the headcount spread of §6.3 definition 7 and GUIDED_PLAN G2, G4 and G5, and D31(a)'s reading of an Org-wide or untagged line with fewer seats than the people as one-off. Questions about seats live in the GUI; the readout only reports their answers. | §4.4, §6.3, §6.4, §17 |
+| D32 | **A price per user, never a headcount spread.** Every tool and every Microsoft licence line has one price per user, read straight from what was entered: a licence's price per seat (a tenant-wide line: its cost ÷ the people it applies to); a tool's effective cost ÷ its seats, or ÷ the people in the personas it applies to when no seat count is given. A persona costs that price × its headcount, today and in the future state; Org-wide ("All groups") is every persona, priced the same way. Seats beyond the people are a separate extra-seats line at the same price per user, in no persona: answered as going (tool `ExtraSeats`, licence `HeldByPersonas`) they are a saving of their own once every persona that holds them moves off; otherwise, or unanswered, they are kept (a licence's are the D31 one-off part). Fewer seats than the people is priced per user too, with no line of its own, and Review names the difference. No answer ever changes a price per user. *(Revised by D34 for a tool or licence only some people have.)* Replaces the headcount spread of §6.3 definition 7 and GUIDED_PLAN G2, G4 and G5, and D31(a)'s reading of an Org-wide or untagged line with fewer seats than the people as one-off. Questions about seats live in the GUI; the readout only reports their answers. | §4.4, §6.3, §6.4, §17 |
 | D33 | **How a tool is compared is the customer's answer.** Each tool is compared *by outcome* (its uses are ticked and a plan retires it when it covers them all), has *no Microsoft equivalent* (counted at its price per user today and after, never retired, needs no uses ticked), or is *out of scope* (not modern work or security: in no figure, named once in the readout). Stored as `third_party_products.comparison`; `NULL` = not answered, read *by outcome*. A tool with no uses ticked and no answer is asked in Review (`tool_comparison_unanswered`) instead of being reported as incomplete; until answered it is counted and never retired. A tool whose ticked uses no Microsoft plan delivers needs no answer: the readout says so from the data. | §6.3, §6.4, §17 |
+| D34 | **A tool only some people have is counted for those people, and gives a range.** A tool, or a Microsoft add-on or standalone licence, can be held by *everyone* in its personas (D32, unchanged) or by *some people*: a number of users nobody can place. Those users are spread over the personas by size, so today's cost adds up to exactly what the customer pays and the savings follow from it (**most likely**), then placed where they cost the most (**worst case**), on the same plans. The readout says "at least X, most likely Y", or one number when the two are within 1% of today's yearly spend. Each persona still has one plan; the users who need an add-on get it, or keep the tool when that is cheaper. An optional count per persona narrows the range. *Revises D32*, which priced fewer seats than people for everyone: a tool with fewer seats than its people is read as *some people* until answered, and so is an untagged add-on or standalone licence. A tagged licence, and a full plan, still cover everyone unless answered. Rules, examples and the check behind them: ENGINE_SPEC §6.0b. *(Not built yet.)* | §4.4, §4.5, §5.8, §6.3, §6.4, §7 |
 
 ---
 
@@ -382,6 +383,11 @@ its headcount exceeds the seats left (§3.1), the GUI offers a split, derived on
 - `segment`, `term_duration`, `billing_plan`: nullable = inherit from the engagement.
 - `price_override_annual` (nullable, CHECK ≥ 0): the negotiated or typed price per
   seat per year. `NULL` = follow the live list price (D9).
+- `held_by` ∈ {`Everyone`, `SomePeople`}, nullable *(D34)*: whether everyone in the
+  personas the line applies to holds it, or only `quantity_assigned` people nobody has
+  placed. Only for an add-on or standalone line; a full plan only some people hold is a
+  carve-out (D11). `NULL` = not answered, read as `SomePeople` when the line is untagged
+  with fewer seats than the people, else `Everyone`.
 - `renewal_date` (date, nullable) *(walkthrough)*: this line's own renewal when it
   differs from the agreement's. `NULL` = inherit `engagements.microsoft_renewal_date`.
 - `unused_seats_answer` ∈ {`Intended`, `NotNeeded`}, nullable *(walkthrough)*: the
@@ -391,7 +397,9 @@ its headcount exceeds the seats left (§3.1), the GUI offers a split, derived on
   while unused seats exist).
 - `source_tag`, confirmation columns.
 
-**`current_license_personas`** — PK (`license_id`, `persona_id`).
+**`current_license_personas`** — PK (`license_id`, `persona_id`). `user_count` (int,
+nullable, CHECK ≥ 0) *(D34)*: how many people in this persona hold it, when the customer
+can say; `NULL` = not stated. Read only for a `SomePeople` line.
 
 **`current_license_outcomes`** *(walkthrough)* — what an unlinked line delivers, for
 this engagement only (the licence the library doesn't know).
@@ -421,13 +429,18 @@ Library updates items would, §4.7), with any library outcome it needs.
 - `tooling_pct` (nullable = inherit from engagement, then install settings).
 - `covered_count_override` (nullable): people covered when it differs from the
   tagged personas' headcount.
+- `held_by` ∈ {`Everyone`, `SomePeople`}, nullable *(D34)*: whether everyone in the
+  tool's personas uses it, or only `covered_count_override` people nobody has placed.
+  `NULL` = not answered, read as `SomePeople` when the count is below the people in its
+  personas, else `Everyone`, and a finding.
 - `applies_to` ∈ {`Personas`, `OrgWide`, `Unspecified`} — same rule as licences.
 - `source_tag`, confirmation columns.
 - **Removed:** `unit_basis` (D13) and every persisted derived value (`annual_cost`,
   `covered_count`, `effective_annual_cost`, `per_unit_annual_cost`). Those are
   interpreted (§6.1).
 
-**`third_party_personas`** — PK (`product_id`, `persona_id`).
+**`third_party_personas`** — PK (`product_id`, `persona_id`). `user_count` (int, nullable,
+CHECK ≥ 0) *(D34)*: as on `current_license_personas`.
 
 ### 4.6 `third_party_coverage`
 
@@ -568,6 +581,14 @@ its future plan does not.
   add-on that restores it is priced into the future plan. No row = not answered, read
   as `Keep`, and a finding.
 
+### 5.8 `scenario_tool_answers` *(D34)*
+
+What a persona's users of a *some people* tool do when its future plan doesn't cover it.
+- PK (`scenario_id`, `product_id`).
+- `answer` ∈ {`Keep`, `MoveToMicrosoft`}. `Keep` = they stay on the tool;
+  `MoveToMicrosoft` = the cheapest eligible add-ons are priced for those users. No row =
+  whichever costs less. No finding: the readout says which was used.
+
 ---
 
 ## 6. Interpreted layer
@@ -670,7 +691,11 @@ tool that applies to the persona: `retired`, `quick_win`, `forced` (bools).
    share and no delta. It is the whole line when `applies_to = OneOff`; otherwise it
    is the seats beyond the people the line applies to, unless `seats_answer =
    HeldByPersonas`. The cost per seat is the line's effective price; each persona's
-   share is that price × its headcount, as above.
+   share is that price × its headcount, as above. *(D34)* A tool or licence only *some
+   people* hold lands on its personas as price per user × the users placed in each: by
+   persona size for the most likely figure, where they cost the most for the worst case
+   (ENGINE_SPEC §6.0b). Its shares always add up to exactly its cost, to the cent; today's cost uses the
+   by-size split.
 8. **Outcome changes unknown** *(walkthrough)* — a persona with an unread licence
    line (D23) is `outcomes_unknown`. Its capability changes (every `i_proposed` row)
    are left out of every readout, and `license_unread` says why. Its cost counts,
@@ -717,6 +742,8 @@ and quick-win rules; the difference is one definition used everywhere.
 | `gap_unanswered` *(walkthrough)* | an `i_proposed` row is `Unconfirmed` |
 | `tool_incomplete` *(walkthrough)* | a tool has no cost or no people covered, so it is left out of the numbers and the readout *(D33: no ratified outcomes is now `tool_comparison_unanswered`)* |
 | `tool_comparison_unanswered` *(D33)* | a tool has no ratified outcomes and no `comparison` answer: is it comparable (tick its uses), with no Microsoft equivalent, or out of scope? Counted and never retired until answered |
+| `held_by_unanswered` *(D34)* | a tool, or an untagged add-on or standalone licence, has fewer users than the people in its personas and no `held_by` answer, so it is read as *some people* (replaces `tool_seats_short` for tools) |
+| `users_by_group_unanswered` *(D34)* | a *some people* tool or licence would cost a different amount per user in different personas and the range is worth showing: roughly how many are in each? |
 | `residual_unanswered` *(walkthrough)* | a tool is partly replaced and its keep-or-retire decision is not made, so it is assumed kept |
 | `headcount_vs_employees` *(walkthrough)* | the personas' total headcount differs from the engagement's `employee_count` |
 | `licence_extra_seats_unanswered` *(D31)* | a per-user line has more seats than the people it applies to and no `seats_answer`, so the extra seats are carried forward as one-off |
@@ -748,6 +775,7 @@ Written only by the engine from the interpreted layer, per proposal.
 | --- | --- | --- |
 | `c_proposal_results` | `proposal_id` | rollup: current Microsoft and third-party spend, target spend, quick wins, the spend bridge components, net change per year; **the headline** (§7.1): `run_rate_horizon_amount` *(readout)* = `run_rate_annual` × horizon years; `run_rate_annual` and each sub-line's yearly amount and, for a saving sub-line, its share *(readout)* (§7.1) (`duplicate_spend_annual`, `consolidation_annual`, `overlicensing_annual`); the ramp over `headline_months` = horizon × 12 (each sub-line's timed amount `duplicate_spend_amount`, `consolidation_amount`, `overlicensing_amount`; `headline_amount` = their sum; `full_run_rate_month`); `headline_direction` ∈ {`saved`, `added`, `none`}, from the run rate; *(D31)* `expected_microsoft_today_annual` (every in-scope licence line's cost, one-off parts included), `expected_microsoft_after_annual` (today's, less what the in-scope moves retire, plus their target Microsoft spend and restoring add-ons), `one_off_microsoft_annual` (the one-off parts, carried forward, in both); inputs fingerprint; engine version |
 | `c_headline_years` *(walkthrough)* | (`proposal_id`, `year`) | the ramp per modelled year: that year's amount and the running total |
+| `c_proposal_range` *(D34)* | `proposal_id` | `worst_run_rate_annual`, `likely_run_rate_annual`, `shows_range`; every other result table holds the most likely figures |
 | `c_timing_items` *(walkthrough)* | (`proposal_id`, `item_key`) | every timed amount behind the headline: sub-line, subject (`product_id`, `persona_id` or `license_id`), annual amount, start month, the date it was timed by and whether no date was given, months counted, amount over the horizon |
 | `c_scenario_results` | (`proposal_id`, `persona_id`) | current and target spend, delta, offsets |
 | `c_tool_results` | (`proposal_id`, `product_id`) | displaced people, disposition, residual people and cost |

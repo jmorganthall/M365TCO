@@ -170,6 +170,9 @@ the engine's per-scenario math and the headline timing.
 
 ## Price per user — the one costing rule (6.0a)
 
+> Once 6.0b is built, a tool or licence only some people have follows that section
+> instead.
+
 Agreed in `GUIDED_PLAN.md` G26 and `TARGET_SCHEMA.md` D32, which replace the
 headcount split of G2, G4 and G5. Every tool and every Microsoft licence line has
 **one price per user**, read straight from what was entered, and a persona costs
@@ -223,6 +226,226 @@ The baseline needs no future state. A scenario's current spend (6.2) is unchange
 a tool the persona keeps would appear on both sides of a baseline comparison and
 cancel, so `target − (microsoft + displaced tools)` equals
 `(target + kept tools) − baseline`.
+
+## Tools and licences only some people have (6.0b, D34)
+
+> **Agreed rule, not built yet.** The code still follows 6.0a for these. Build order:
+> GUIDED_PLAN phases 21 to 23.
+
+A customer often says "100 of our 650 people use this, across all our personas" and
+can't say who. 6.0a prices a tool for everyone in the personas that hold it, so a
+$28,000 phone system for 100 people would count as $280 × 650 = $182,000. This section
+replaces that reading for a tool or licence **only some people** have. A tool everyone
+in its personas has is unchanged.
+
+**The rule in one paragraph.** Count only the users, and spread them over the personas by
+size, so today's cost is what the customer really pays. The result on that split is
+**most likely**. Then put the same users in the personas where
+they cost the most and compute it again: that is the **worst case**. Quote "at least X,
+most likely Y". Nothing else about the engine changes.
+
+### Who is counted
+
+```
+some(t)       = t is held by SomePeople (D34: held_by, or its reading when unanswered)
+n(t)          = the people who use it: covered_count_override for a tool,
+                quantity_assigned for a licence line
+u(t)          = effective cost / n(t) for a tool; the price per seat for a licence line
+P(t)          = the personas t applies to (every persona when untagged)
+known(t, p)   = the people in p the customer says use it, when given   (user_count)
+
+# Most likely: by persona size. A stated count is used as given; the rest are spread
+# over the personas with no stated count.
+rest(t)       = n(t) − Σ known(t, p)
+likely(t, p)  = known(t, p), else rest(t) × headcount(p) / Σ headcount over personas of
+                P(t) with no stated count
+
+share(t, p)   = u(t) × users(t, p)          # replaces price per user × headcount
+```
+
+`Σ share = cost`, always: `users` is `likely` or `worst`, and both add up to `n(t)`.
+There is no `short_seats` amount. Fractions of a person stay in the math; screens show
+whole people that add up to `n(t)` (largest remainders). `n(t)` may not exceed
+the people in `P(t)`, nor `known(t, p)` the headcount of `p`. When every persona has a
+stated count they must add up to `n(t)`.
+
+### Today's cost
+
+Today's cost counts the same people. A persona's baseline (6.0a) carries
+`u(t) × likely(t, p)`, not `u(t) × headcount(p)`, so **the personas' shares add up to
+exactly what the customer pays for the tool**, before any plan is chosen:
+
+- **To the cent.** Each share is rounded down to the cent and the cents left over go to
+  the largest remainders (ties: persona id), so the rounded shares add up to the cost.
+  A managed tool's two lines (6.5) are each split this way.
+- **Per user per month** stays the persona's total ÷ its whole headcount ÷ 12, so the tool
+  adds the same amount per user to every persona when no count per persona is given.
+- **Always the most likely split.** The worst case never changes what a persona is
+  shown to pay today; today's total is the same either way.
+
+A $28,000 phone system used by 100 of 650 people, today:
+
+| Persona | People | Users | Cost a year | Per person a month |
+| --- | ---: | ---: | ---: | ---: |
+| A | 163 | 25 | $7,021.54 | $3.59 |
+| B | 260 | 40 | $11,200.00 | $3.59 |
+| C | 130 | 20 | $5,600.00 | $3.59 |
+| D | 97 | 15 | $4,178.46 | $3.59 |
+| **Total** | **650** | **100** | **$28,000.00** | **$3.59** |
+
+### What one user costs after the move
+
+For each persona `p`, one of these, for all of its users of `t` alike:
+
+```
+after(t, p) = 0                      p's plan covers everything t delivers, or p has no in-scope
+                                     plan and a tagged or tenant-wide licence it holds
+                                     today already does (6.10)
+            | min(u(t), addon(t, p)) p has an in-scope plan that doesn't cover it
+            | u(t)                   p has no in-scope plan: the tool stays
+
+addon(t, p) = the cheapest set of priced add-ons, eligible for p's base, that with p's
+              plan covers everything t delivers, × (1 − discount_pct);  ∞ when there is none
+```
+
+- **Keeping the tool is always an option.** An add-on that costs more than the tool is
+  not bought for it (D28). The customer can answer *keep it* or *move it*
+  (`scenario_tool_answers`), which fixes the choice; with no priced add-on it stays.
+- The add-ons are bought **for the users only** (`users(t, p) × addon(t, p)`), so they
+  are derived like `restore(s)` (6.2b) and never written to `scenario_addons`, which
+  are for the whole persona.
+- A carve-out family decides each tool together (D29), as now.
+- A Microsoft add-on or standalone licence only some people have (Teams Phone, Power BI
+  Pro) reads the same way: `u(t)` is its price, and it goes where a plan includes it.
+- Extra-seats lines (6.0a) don't arise: `n(t)` is people, not seats bought.
+
+### The plan is one per persona
+
+The recommender (D28) picks each persona's plan with `likely(t, p)` as the number of
+users, in place of the headcount, for both a tool's credit and a user-only add-on's cost. So
+a bigger plan wins when it costs less for the whole persona than the smaller plan plus
+the add-ons its users need. **Nobody in a persona is put on a different plan**, and the
+app doesn't ask which people use two tools at once. Splitting a persona is still a
+person's choice: a carve-out (D11).
+
+### The worst case
+
+The plans, and the add-on-or-keep choice, are the ones above. Only where the users
+sit changes:
+
+```
+worst(t, ·): stated counts stay; place rest(t) people one persona at a time, dearest
+             after(t, p) first (ties: persona id), filling each up to its headcount
+```
+
+- It is worked out for each tool on its own. No assumption about people who use two tools can
+  make it worse, because each tool's users are priced separately.
+- **It cannot be exceeded** by where the users really are, given the inputs: counts,
+  prices, coverage and linear pricing (every tool's cost falls in proportion to its
+  users). It is a claim about the yearly run rate. A wrong count isn't covered: 20 more phone users
+  than stated cost up to 20 more add-ons.
+- It is **not** "assume everyone stays put". What costs most may be a persona that keeps its
+  tool, or one on the smaller plan while another has the capability included.
+
+### The range
+
+The engine runs twice on the same plans, once per split; every formula of 6.2 to 6.11 is
+unchanged except that a *some people* tool or licence uses `users(t, p)` where it says
+headcount or people held. Today's total is the same in both.
+
+```
+likely_run_rate = run_rate_annual with users = likely
+worst_run_rate  = run_rate_annual with users = worst          # ≤ likely_run_rate
+show a range    = likely_run_rate − worst_run_rate ≥ 1% of today's yearly spend
+```
+
+- **No range to show:** one number, the worst case.
+- **A range:** "at least `worst`, most likely `likely`". When the worst case costs more and
+  the most likely saves, say both plainly: "most likely saves $Y; could cost $X more".
+- Persona pages and the bridge show the most likely figures and say so. The worst
+  case is a total only, since it moves people between personas.
+- The best case is never shown: nobody has confirmed it.
+
+**One question narrows it:** "Roughly how many of the 100 are in each group?" It is asked
+only when there is a range to show, and only names the personas whose `after(t, p)`
+differs. With an answer for every persona, the two figures are the same.
+
+### Licences no persona is tagged with, as coverage (6.10)
+
+An untagged licence line with `m` seats covers `m` people, nobody knows which. For a tool
+everyone uses that is `m` people, as now. For a tool only some people use, only the
+overlap is a duplicate, among the `s` users in the `H` people neither moving nor already covered:
+
+```
+most likely = s × min(m, H) / H        worst case = max(0, s + min(m, H) − H)
+```
+
+Those people's `after` is 0. (46 untagged seats, 100 of 650 people on the tool, nobody
+moving: most likely 7 people, worst case none. Today's rule would credit all 46.)
+
+### Worked examples
+
+650 people: A 163, B 260, C 130, D 97. A phone system costs $28,000 a year for 100 people
+($280 each). Teams Phone Standard is $10 a month ($120 a year), and Microsoft 365 E5
+includes it. List prices, December 2026. By size the 100 are A 25, B 40, C 20, D 15.
+Each figure is the phone system's own part of the result, before the price of the plans.
+
+| Case | Most likely | Worst case | Shown |
+| --- | ---: | ---: | --- |
+| 1. All four move to E3 | saves $16,000 | saves $16,000 | one number |
+| 2. D moves to E5 for other reasons, the rest to E3 | saves $17,791 | saves $16,000 | at least $16,000, most likely $17,791 |
+| 3. C has no plan and stays as it is, the rest move to E3 | saves $12,800 | saves $0 | at least $0, most likely $12,800 |
+| 4. Case 3, and the customer says 10 of them are in C | saves $14,400 | saves $14,400 | one number |
+
+1. `$28,000 − 100 × $120`. Where they sit doesn't matter: every persona pays the same.
+2. D's 14.9 users need no add-on: `$28,000 − 85.1 × $120`. Worst case: none are in D.
+3. C's 20 users keep the tool: `$28,000 − 20 × $280 − 80 × $120`. Worst case: all 100 are
+   in C (it has 130 people), so nothing is retired.
+4. `$28,000 − 10 × $280 − 90 × $120`.
+
+(In these examples a range is shown whenever the figures differ; the 1% test needs the customer's
+whole spend.)
+
+**An add-on dearer than the tool.** 80 people use an $8 data-loss tool; the add-on that covers it is $12.
+On E3 they keep the tool: no saving, no loss. On E5 it is included and retires.
+
+**A licence nobody is tagged with.** 80 Power BI Pro licences at $14 cost $13,440 a year.
+Under 6.0a an untagged line is priced for all 650 people ($109,200); here it is
+$13,440. If D moves to E5, its 11.9 likely users save $2,006; the worst case is $0.
+
+**Two tools the bigger plan bundles.** 100 people use phones ($10 add-on) and 80 use Power
+BI ($14). E5 costs $21 more than E3. Someone who needs both would be $3 a month cheaper
+on E5 ($24 against $21). By size that is about 12 people, $443 a year; if all 80
+overlap, $2,880. That is why overlap isn't asked.
+
+### How the rules were checked
+
+100 simulated customers of 110 to 2,418 people with 3 to 6 personas, where every person's
+tools are known, so the true cost can be compared. List prices are Microsoft's, December
+2026, except Defender for Endpoint Plan 2 (a reseller's) and a separate Calling Plan (assumed). The
+share of people on each tool, tool prices, where users sit and how far tools overlap are
+**assumptions**.
+
+| | First draft | These rules |
+| --- | ---: | ---: |
+| True cost above the worst case | 15 of 100 | 0 of 100 |
+
+- The first draft (everyone on E3 with add-ons, users kept out of the personas that move)
+  broke mostly because one persona was on E5 and the others weren't, and where an
+  add-on cost more than the tool it replaced. Both are in the rules above.
+- **Most likely** was within 1% of today's yearly spend for 87 of 100, and 3.4% off at
+  most. All 13 larger misses had personas on different plans.
+- **A range of 1% or more** came up for 51 of 100. For 3 of the 100 the worst case cost more than today
+  while the most likely saved.
+- **Putting some people in a persona on a bigger plan** would have saved more than 1% of
+  today's spend for 1 of 100 (1.3%).
+- A further 5,000 customers gave no cost above the worst case.
+
+New invariants for the sweep when this is built: `some-people-conserved` (users add up
+to `n(t)`, and the rounded shares to the tool's cost, today and after), `worst-is-worst` (for every split of the users,
+the run rate is at least `worst_run_rate`), `range-collapses` (with every count stated, the
+two are equal) and `everyone-unchanged` (with no *some people* tool, every
+number is as before).
 
 ## Practice services in the future state (6.2a)
 
