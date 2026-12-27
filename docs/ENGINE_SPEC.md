@@ -238,8 +238,9 @@ $28,000 phone system for 100 people would count as $280 × 650 = $182,000. This 
 replaces that reading for a tool or licence **only some people** have. A tool everyone
 in its personas has is unchanged.
 
-**The rule in one paragraph.** Spread the users over the personas by size and compute
-the result: that is **most likely**. Then put the same users in the personas where
+**The rule in one paragraph.** Count only the users, and spread them over the personas by
+size, so today's cost is what the customer really pays. The result on that split is
+**most likely**. Then put the same users in the personas where
 they cost the most and compute it again: that is the **worst case**. Quote "at least X,
 most likely Y". Nothing else about the engine changes.
 
@@ -267,6 +268,30 @@ There is no `short_seats` amount. Fractions of a person stay in the math; screen
 whole people that add up to `n(t)` (largest remainders). `n(t)` may not exceed
 the people in `P(t)`, nor `known(t, p)` the headcount of `p`. When every persona has a
 stated count they must add up to `n(t)`.
+
+### Today's cost
+
+Today's cost counts the same people. A persona's baseline (6.0a) carries
+`u(t) × likely(t, p)`, not `u(t) × headcount(p)`, so **the personas' shares add up to
+exactly what the customer pays for the tool**, before any plan is chosen:
+
+- **To the cent.** Each share is rounded down to the cent and the cents left over go to
+  the largest remainders (ties: persona id), so the rounded shares add up to the cost.
+  A managed tool's two lines (6.5) are each split this way.
+- **Per user per month** stays the persona's total ÷ its whole headcount ÷ 12, so the tool
+  adds the same amount per user to every persona when no count per persona is given.
+- **Always the most likely split.** The worst case never changes what a persona is
+  shown to pay today; today's total is the same either way.
+
+A $28,000 phone system used by 100 of 650 people, today:
+
+| Persona | People | Users | Cost a year | Per person a month |
+| --- | ---: | ---: | ---: | ---: |
+| A | 163 | 25 | $7,021.54 | $3.59 |
+| B | 260 | 40 | $11,200.00 | $3.59 |
+| C | 130 | 20 | $5,600.00 | $3.59 |
+| D | 97 | 15 | $4,178.46 | $3.59 |
+| **Total** | **650** | **100** | **$28,000.00** | **$3.59** |
 
 ### What one user costs after the move
 
@@ -417,7 +442,7 @@ share of people on each tool, tool prices, where users sit and how far tools ove
 - A further 5,000 customers gave no cost above the worst case.
 
 New invariants for the sweep when this is built: `some-people-conserved` (users add up
-to `n(t)`, shares to the cost), `worst-is-worst` (for every split of the users,
+to `n(t)`, and the rounded shares to the tool's cost, today and after), `worst-is-worst` (for every split of the users,
 the run rate is at least `worst_run_rate`), `range-collapses` (with every count stated, the
 two are equal) and `everyone-unchanged` (with no *some people* tool, every
 number is as before).
